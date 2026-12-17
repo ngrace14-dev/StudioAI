@@ -29,7 +29,7 @@ StudioAI/
 1. Create a new empty repository named `StudioAI` on GitHub (do **not** initialize it with a README or `.gitignore`).
 2. Link and push this local repository:
    ```bash
-   git remote add origin https://github.com/<your-username>/StudioAI.git
+   git remote add origin https://github.com/ngrace14-dev/StudioAI.git
    git branch -M main
    git push -u origin main
    ```
