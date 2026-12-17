@@ -10,23 +10,87 @@ Third-party hosted tools impose strict vendor filters that block creative charac
 2. **Tier 2 — Process Guardrails:** Locks ComfyUI style prefixes/suffixes, negative prompts, checkpoints, resolution, steps, and CFG per profile (`character_unfiltered`, `concept_turnaround`, `prop_asset`).
 3. **Tier 3 — Output Guardrails:** Validates `.png` and `.glb` binary headers and file size limits before returning assets to the frontend.
 
-## Quick Start (Zero External Python Dependencies)
+## How to Activate & Turn On StudioAI
 
-1. **Run the test suite:**
-   ```bash
-   python -m unittest discover -s tests -v
+StudioAI works in two layers: **your AI engines + Gateway** (which run on your GPU machine or cloud pod) and **the Studio UI** (which runs locally or on GitHub Pages at `https://ngrace14-dev.github.io/StudioAI/`).
+
+### Step 1: Turn On Your Local AI Engines (Optional per Feature)
+
+You only need to start the engines you plan to use (the Gateway itself runs without them for guardrail editing & previewing):
+
+1. **Ollama (Chat & Prompt Enhancement — port `11434`):**
+   ```powershell
+   # Windows PowerShell (allows browser/gateway CORS)
+   setx OLLAMA_ORIGINS "*"
+   ollama serve
+   # In another terminal, pull/test your model:
+   ollama run qwen2.5:14b
    ```
-2. **Start the StudioAI Guardrail Gateway (`http://127.0.0.1:8787`):**
+2. **ComfyUI (Concept Art `.png` — port `8188`):**
    ```bash
-   python scripts/gateway.py
+   cd ComfyUI
+   python main.py --listen --enable-cors-header
    ```
-3. **Open the Studio UI:**
-   - **Live GitHub Pages URL:** `https://ngrace14-dev.github.io/StudioAI/` (served from the `gh-pages` branch; enter your HTTPS Cloudflare Tunnel / Tailscale URL in the Gateway box when connecting from HTTPS).
-   - **Local Dev:** `python -m http.server 8000 -d frontend` and open `http://127.0.0.1:8000`.
-   - **Republish Frontend to GitHub Pages:**
-     ```bash
-     git subtree push --prefix frontend origin gh-pages
-     ```
+   Make sure your checkpoint (e.g. `flux1-dev.safetensors` or your SDXL checkpoint) is inside `ComfyUI/models/checkpoints/` and any LoRAs are in `ComfyUI/models/loras/`.
+3. **Hunyuan3D-2 / SF3D (3D `.glb` Mesh Generation — port `8080`):**
+   ```bash
+   cd Hunyuan3D-2
+   python api_server.py --host 127.0.0.1 --port 8080
+   ```
+
+### Step 2: Turn On the StudioAI Guardrail Gateway (`http://127.0.0.1:8787`)
+
+Open a terminal inside `StudioAI/` and run:
+
+```bash
+python scripts/gateway.py
+```
+
+- You should see: `StudioAI Gateway listening on http://127.0.0.1:8787`
+- Optional quick check: run `python -m unittest discover -s tests -v` to verify all Tier 1/2/3 guardrails and HTTP endpoints pass.
+
+### Step 3: Open & Connect the Studio UI
+
+Choose **Option A (Local Browser)** or **Option B (Live GitHub Pages)**:
+
+#### Option A — Local Only (Fastest for Solo Work)
+1. Start a local static server for `frontend/`:
+   ```bash
+   python -m http.server 8000 -d frontend
+   ```
+2. Open `http://127.0.0.1:8000` in your browser.
+3. Keep the Gateway URL box at `http://127.0.0.1:8787` and click **Connect**.
+4. The status dots at the top (**Gateway**, **Ollama**, **ComfyUI**, **3D Mesh**) will turn green for each running service.
+
+#### Option B — Live GitHub Pages (`https://ngrace14-dev.github.io/StudioAI/`)
+Because GitHub Pages serves over `https://`, browsers block plain `http://127.0.0.1:8787` requests (Mixed Content). Expose your local Gateway over HTTPS first:
+
+1. Start a quick HTTPS tunnel (e.g. Cloudflare Tunnel):
+   ```bash
+   cloudflared tunnel --url http://127.0.0.1:8787
+   ```
+   *(Or use your Tailscale HTTPS hostname / RunPod HTTPS proxy URL.)*
+2. Open **https://ngrace14-dev.github.io/StudioAI/**.
+3. Paste the `https://....trycloudflare.com` URL into the Gateway input box at the top right and click **Connect**.
+
+### Step 4: Activate & Customize Your Guardrails
+
+1. Open the **Guardrail Architect (From Zero)** tab in the UI (or edit `guardrails/studio_constitution.json`).
+2. Add or clear `blocked_terms`, edit the Ollama system prompt, and set each profile's `positive_prefix`, `positive_suffix`, `negative_prompt`, `Checkpoint`, `LoRA`, and sampler locks.
+3. Click **Save Guardrails to Gateway**.
+4. Switch back to **Prompt Sandbox & 3D Studio**, enter a prompt, and click **Preview Guardrails** → **Generate Concept (.PNG)** → **Generate 3D Mesh (.GLB)**.
+
+### How to Turn Off StudioAI
+
+- Press `Ctrl + C` in the `gateway.py` terminal (and in your `http.server`, `cloudflared`, ComfyUI, and Hunyuan3D-2 terminals) to shut everything down cleanly.
+
+### Republishing Frontend Edits to GitHub Pages
+
+After editing and committing `frontend/index.html` on `main`, publish it to the live GitHub Pages site (`gh-pages` branch) with:
+
+```bash
+git subtree push --prefix frontend origin gh-pages
+```
 
 ## Local Model Endpoints (`config/endpoints.json`)
 
