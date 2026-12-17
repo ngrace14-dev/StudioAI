@@ -21,7 +21,12 @@ Third-party hosted tools impose strict vendor filters that block creative charac
    python scripts/gateway.py
    ```
 3. **Open the Studio UI:**
-   Serve `frontend/` locally (`python -m http.server 8000 -d frontend`) or publish `frontend/` on GitHub Pages and point the Gateway URL box to your local gateway or Cloudflare Tunnel HTTPS URL.
+   - **Live GitHub Pages URL:** `https://ngrace14-dev.github.io/StudioAI/` (served from the `gh-pages` branch; enter your HTTPS Cloudflare Tunnel / Tailscale URL in the Gateway box when connecting from HTTPS).
+   - **Local Dev:** `python -m http.server 8000 -d frontend` and open `http://127.0.0.1:8000`.
+   - **Republish Frontend to GitHub Pages:**
+     ```bash
+     git subtree push --prefix frontend origin gh-pages
+     ```
 
 ## Local Model Endpoints (`config/endpoints.json`)
 
