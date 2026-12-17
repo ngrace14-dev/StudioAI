@@ -24,6 +24,8 @@
       "negative_prompt": "cropped head, cropped feet, multiple views, text, watermark, signature, blurry, lowres, deformed hands, extra limbs, heavy motion blur, extreme lens distortion",
       "sampler_locks": {
         "checkpoint": "flux1-dev.safetensors",
+        "lora_name": "",
+        "lora_strength": 0.85,
         "width": 1024,
         "height": 1024,
         "steps": 24,
@@ -40,6 +42,8 @@
       "negative_prompt": "dramatic shadows, perspective distortion, cropped limbs, props overlapping body, text, watermark, blurry",
       "sampler_locks": {
         "checkpoint": "flux1-dev.safetensors",
+        "lora_name": "",
+        "lora_strength": 0.85,
         "width": 1344,
         "height": 768,
         "steps": 26,
@@ -56,6 +60,8 @@
       "negative_prompt": "character holding object, busy background, text, watermark, depth of field blur, cropped",
       "sampler_locks": {
         "checkpoint": "flux1-dev.safetensors",
+        "lora_name": "",
+        "lora_strength": 0.85,
         "width": 1024,
         "height": 1024,
         "steps": 22,

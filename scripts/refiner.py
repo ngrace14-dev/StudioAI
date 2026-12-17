@@ -186,6 +186,8 @@ class GuardrailEngine:
         use_ollama: bool = False,
         ollama_url: str = "http://127.0.0.1:11434",
         seed: int | None = None,
+        lora_name: str | None = None,
+        lora_strength: float | None = None,
     ) -> RefinedPromptResult:
         warnings = self.check_input(prompt)
 
@@ -233,6 +235,10 @@ class GuardrailEngine:
 
         locks = copy.deepcopy(profile.get("sampler_locks", {}))
         locks["seed"] = seed if seed is not None else random.randint(1, 2**31 - 1)
+        if lora_name is not None:
+            locks["lora_name"] = str(lora_name).strip()
+        if lora_strength is not None:
+            locks["lora_strength"] = float(lora_strength)
 
         return RefinedPromptResult(
             original_prompt=prompt.strip(),
@@ -277,6 +283,27 @@ class GuardrailEngine:
 
         if "7" in workflow and "inputs" in workflow["7"]:
             workflow["7"]["inputs"]["text"] = refined.negative_prompt
+
+        lora = str(locks.get("lora_name", "") or "").strip()
+        if lora and lora.lower() != "none":
+            strength = float(locks.get("lora_strength", 0.85))
+            workflow["10"] = {
+                "inputs": {
+                    "lora_name": lora,
+                    "strength_model": strength,
+                    "strength_clip": strength,
+                    "model": ["4", 0],
+                    "clip": ["4", 1],
+                },
+                "class_type": "LoraLoader",
+                "_meta": {"title": "Load LoRA"},
+            }
+            if "3" in workflow and "inputs" in workflow["3"]:
+                workflow["3"]["inputs"]["model"] = ["10", 0]
+            if "6" in workflow and "inputs" in workflow["6"]:
+                workflow["6"]["inputs"]["clip"] = ["10", 1]
+            if "7" in workflow and "inputs" in workflow["7"]:
+                workflow["7"]["inputs"]["clip"] = ["10", 1]
 
         return workflow
 

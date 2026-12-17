@@ -12,6 +12,7 @@ models/
 checkpoints/
 loras/
 weights/
+assets/
 
 # Python & virtual environments
 __pycache__/

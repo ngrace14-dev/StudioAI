@@ -38,6 +38,55 @@ from refiner import (  # noqa: E402
 
 ROOT_DIR = SCRIPTS_DIR.parent
 DEFAULT_ENDPOINTS_PATH = ROOT_DIR / "config" / "endpoints.json"
+DEFAULT_ASSETS_DIR = ROOT_DIR / "assets"
+
+
+def list_history_assets(assets_dir: Path) -> list[dict[str, Any]]:
+    if not assets_dir.exists():
+        return []
+    items: list[dict[str, Any]] = []
+    for entry in assets_dir.iterdir():
+        meta_path = entry / "meta.json"
+        if entry.is_dir() and meta_path.exists():
+            try:
+                with meta_path.open("r", encoding="utf-8") as fh:
+                    meta = json.load(fh)
+                meta["has_image"] = (entry / "concept.png").exists()
+                meta["has_glb"] = (entry / "mesh.glb").exists()
+                items.append(meta)
+            except Exception:
+                continue
+    items.sort(key=lambda x: x.get("created_at", 0), reverse=True)
+    return items
+
+
+def save_history_asset(
+    assets_dir: Path,
+    asset_id: str,
+    meta_updates: dict[str, Any],
+    png_bytes: bytes | None = None,
+    glb_bytes: bytes | None = None,
+) -> dict[str, Any]:
+    target_dir = assets_dir / asset_id
+    target_dir.mkdir(parents=True, exist_ok=True)
+    meta_path = target_dir / "meta.json"
+    meta: dict[str, Any] = {"id": asset_id, "created_at": time.time()}
+    if meta_path.exists():
+        try:
+            with meta_path.open("r", encoding="utf-8") as fh:
+                meta.update(json.load(fh))
+        except Exception:
+            pass
+    meta.update(meta_updates)
+    if png_bytes is not None:
+        (target_dir / "concept.png").write_bytes(png_bytes)
+    if glb_bytes is not None:
+        (target_dir / "mesh.glb").write_bytes(glb_bytes)
+    meta["has_image"] = (target_dir / "concept.png").exists()
+    meta["has_glb"] = (target_dir / "mesh.glb").exists()
+    with meta_path.open("w", encoding="utf-8") as fh:
+        json.dump(meta, fh, indent=2)
+    return meta
 
 
 def load_endpoints(path: Path | str = DEFAULT_ENDPOINTS_PATH) -> dict[str, Any]:
@@ -67,7 +116,11 @@ def probe_service(url: str, timeout: float = 0.5) -> dict[str, Any]:
         return {"reachable": False, "error": str(exc), "url": url}
 
 
-def make_handler(engine: GuardrailEngine, endpoints: dict[str, Any]) -> type[BaseHTTPRequestHandler]:
+def make_handler(
+    engine: GuardrailEngine,
+    endpoints: dict[str, Any],
+    assets_dir: Path = DEFAULT_ASSETS_DIR,
+) -> type[BaseHTTPRequestHandler]:
     allow_origin = endpoints.get("cors", {}).get("allow_origin", "*")
     services = endpoints.get("services", {})
 
@@ -91,9 +144,19 @@ def make_handler(engine: GuardrailEngine, endpoints: dict[str, Any]) -> type[Bas
             self.end_headers()
             self.wfile.write(raw)
 
-        def _send_bytes(self, status: int, content_type: str, data: bytes) -> None:
+        def _send_bytes(
+            self,
+            status: int,
+            content_type: str,
+            data: bytes,
+            extra_headers: dict[str, str] | None = None,
+        ) -> None:
             self.send_response(status)
             self._send_cors_headers()
+            self.send_header("Access-Control-Expose-Headers", "X-StudioAI-Asset-Id")
+            if extra_headers:
+                for k, v in extra_headers.items():
+                    self.send_header(k, v)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
@@ -145,6 +208,23 @@ def make_handler(engine: GuardrailEngine, endpoints: dict[str, Any]) -> type[Bas
                 self._send_json(HTTPStatus.OK, engine.load_constitution())
                 return
 
+            if path == "/history":
+                self._send_json(HTTPStatus.OK, {"items": list_history_assets(assets_dir)})
+                return
+
+            if path.startswith("/history/"):
+                parts = [p for p in path.split("/") if p]
+                if len(parts) == 3 and parts[2] in ("image", "glb"):
+                    asset_id = Path(parts[1]).name
+                    file_name = "concept.png" if parts[2] == "image" else "mesh.glb"
+                    file_path = assets_dir / asset_id / file_name
+                    if not file_path.exists():
+                        self._send_json(HTTPStatus.NOT_FOUND, {"error": "Asset file not found."})
+                        return
+                    ctype = "image/png" if parts[2] == "image" else "model/gltf-binary"
+                    self._send_bytes(HTTPStatus.OK, ctype, file_path.read_bytes())
+                    return
+
             self._send_json(HTTPStatus.NOT_FOUND, {"error": f"Unknown GET endpoint: {path}"})
 
         def do_PUT(self) -> None:  # noqa: N802
@@ -178,6 +258,8 @@ def make_handler(engine: GuardrailEngine, endpoints: dict[str, Any]) -> type[Bas
                         use_ollama=bool(body.get("use_ollama", False)),
                         ollama_url=services.get("ollama", "http://127.0.0.1:11434"),
                         seed=body.get("seed"),
+                        lora_name=body.get("lora_name"),
+                        lora_strength=body.get("lora_strength"),
                     )
                     workflow = engine.build_comfy_workflow(refined)
                     self._send_json(
@@ -273,6 +355,8 @@ def make_handler(engine: GuardrailEngine, endpoints: dict[str, Any]) -> type[Bas
                     use_ollama=bool(body.get("use_ollama", False)),
                     ollama_url=services.get("ollama", "http://127.0.0.1:11434"),
                     seed=body.get("seed"),
+                    lora_name=body.get("lora_name"),
+                    lora_strength=body.get("lora_strength"),
                 )
                 workflow = engine.build_comfy_workflow(refined)
             except GuardrailBlockedError as exc:
@@ -359,9 +443,23 @@ def make_handler(engine: GuardrailEngine, endpoints: dict[str, Any]) -> type[Bas
                 )
                 return
 
+            asset_id = str(body.get("asset_id") or f"asset_{int(time.time())}_{uuid.uuid4().hex[:6]}")
+            save_history_asset(
+                assets_dir,
+                asset_id,
+                {
+                    "prompt": refined.original_prompt,
+                    "positive_prompt": refined.positive_prompt,
+                    "profile_id": refined.profile_id,
+                    "filename": image_info["filename"],
+                },
+                png_bytes=png_bytes,
+            )
+
             self._send_json(
                 HTTPStatus.OK,
                 {
+                    "asset_id": asset_id,
                     "refined": refined.to_dict(),
                     "validation": validation,
                     "filename": image_info["filename"],
@@ -410,7 +508,22 @@ def make_handler(engine: GuardrailEngine, endpoints: dict[str, Any]) -> type[Bas
                 with urllib.request.urlopen(req, timeout=240) as resp:
                     glb_bytes = resp.read()
                 engine.validate_glb_bytes(glb_bytes)
-                self._send_bytes(HTTPStatus.OK, "model/gltf-binary", glb_bytes)
+                asset_id = str(body.get("asset_id") or f"asset_{int(time.time())}_{uuid.uuid4().hex[:6]}")
+                save_history_asset(
+                    assets_dir,
+                    asset_id,
+                    {
+                        "prompt": prompt or "Image-to-3D",
+                        "profile_id": body.get("profile") or engine.constitution.get("default_profile"),
+                    },
+                    glb_bytes=glb_bytes,
+                )
+                self._send_bytes(
+                    HTTPStatus.OK,
+                    "model/gltf-binary",
+                    glb_bytes,
+                    extra_headers={"X-StudioAI-Asset-Id": asset_id},
+                )
             except GuardrailValidationError as exc:
                 self._send_json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": str(exc)})
             except Exception as exc:
@@ -428,13 +541,14 @@ def create_server(
     constitution_path: Path | str = DEFAULT_CONSTITUTION_PATH,
     workflow_path: Path | str = DEFAULT_WORKFLOW_PATH,
     endpoints_path: Path | str = DEFAULT_ENDPOINTS_PATH,
+    assets_dir: Path | str = DEFAULT_ASSETS_DIR,
 ) -> ThreadingHTTPServer:
     endpoints = load_endpoints(endpoints_path)
     engine = GuardrailEngine(
         constitution_path=constitution_path,
         workflow_path=workflow_path,
     )
-    handler = make_handler(engine, endpoints)
+    handler = make_handler(engine, endpoints, assets_dir=Path(assets_dir))
     return ThreadingHTTPServer((host, port), handler)
 
 

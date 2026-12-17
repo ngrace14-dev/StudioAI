@@ -18,7 +18,7 @@ SCRIPTS_DIR = ROOT_DIR / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from gateway import create_server  # noqa: E402
+from gateway import create_server, save_history_asset  # noqa: E402
 from refiner import (  # noqa: E402
     DEFAULT_CONSTITUTION_PATH,
     DEFAULT_WORKFLOW_PATH,
@@ -80,6 +80,22 @@ class TestGuardrailEngine(unittest.TestCase):
         self.assertEqual(workflow["5"]["inputs"]["height"], 768)
         self.assertIn("deep-V surcoat", workflow["6"]["inputs"]["text"])
         self.assertEqual(workflow["7"]["inputs"]["text"], refined.negative_prompt)
+        self.assertNotIn("10", workflow)
+
+    def test_comfy_workflow_lora_injection(self) -> None:
+        refined = self.engine.refine_prompt(
+            "queen in deep-V gown",
+            lora_name="studio_fashion_v1.safetensors",
+            lora_strength=0.75,
+            seed=11,
+        )
+        workflow = self.engine.build_comfy_workflow(refined)
+        self.assertIn("10", workflow)
+        self.assertEqual(workflow["10"]["class_type"], "LoraLoader")
+        self.assertEqual(workflow["10"]["inputs"]["lora_name"], "studio_fashion_v1.safetensors")
+        self.assertEqual(workflow["10"]["inputs"]["strength_model"], 0.75)
+        self.assertEqual(workflow["3"]["inputs"]["model"], ["10", 0])
+        self.assertEqual(workflow["6"]["inputs"]["clip"], ["10", 1])
 
     def test_output_guardrails_png_and_glb(self) -> None:
         valid_png = PNG_MAGIC + (b"\x00" * 2048)
@@ -101,12 +117,14 @@ class TestGatewayHTTP(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp())
         self.constitution_copy = self.tmp / "studio_constitution.json"
+        self.assets_dir = self.tmp / "assets"
         shutil.copy2(DEFAULT_CONSTITUTION_PATH, self.constitution_copy)
         self.server = create_server(
             host="127.0.0.1",
             port=0,
             constitution_path=self.constitution_copy,
             workflow_path=DEFAULT_WORKFLOW_PATH,
+            assets_dir=self.assets_dir,
         )
         self.port = self.server.server_address[1]
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -163,6 +181,30 @@ class TestGatewayHTTP(unittest.TestCase):
         )
         self.assertEqual(status, 422)
         self.assertTrue(blocked["blocked"])
+
+    def test_asset_history_endpoints(self) -> None:
+        fake_png = PNG_MAGIC + (b"\x01" * 1200)
+        fake_glb = make_fake_glb(40)
+        save_history_asset(
+            self.assets_dir,
+            "asset_test_01",
+            {"prompt": "deep-V velvet gown", "profile_id": "character_unfiltered"},
+            png_bytes=fake_png,
+            glb_bytes=fake_glb,
+        )
+
+        status, hist = self._req("GET", "/history")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(hist["items"]), 1)
+        self.assertEqual(hist["items"][0]["id"], "asset_test_01")
+        self.assertTrue(hist["items"][0]["has_image"])
+        self.assertTrue(hist["items"][0]["has_glb"])
+
+        with urllib.request.urlopen(
+            f"http://127.0.0.1:{self.port}/history/asset_test_01/glb", timeout=5
+        ) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(resp.read(), fake_glb)
 
 
 if __name__ == "__main__":
