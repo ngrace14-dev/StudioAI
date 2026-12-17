@@ -1,0 +1,463 @@
+"""StudioAI Local API Gateway.
+
+Modly-inspired HTTP gateway that sits between frontend/index.html and your
+local AI services (Ollama, ComfyUI, Hunyuan3D-2/SF3D), enforcing your
+user-authored guardrails from zero.
+
+Zero external dependencies — runs on Python 3.10+ standard library.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from refiner import (  # noqa: E402
+    DEFAULT_CONSTITUTION_PATH,
+    DEFAULT_WORKFLOW_PATH,
+    GuardrailBlockedError,
+    GuardrailEngine,
+    GuardrailValidationError,
+)
+
+ROOT_DIR = SCRIPTS_DIR.parent
+DEFAULT_ENDPOINTS_PATH = ROOT_DIR / "config" / "endpoints.json"
+
+
+def load_endpoints(path: Path | str = DEFAULT_ENDPOINTS_PATH) -> dict[str, Any]:
+    cfg_path = Path(path)
+    if not cfg_path.exists():
+        return {
+            "gateway": {"host": "127.0.0.1", "port": 8787},
+            "services": {
+                "ollama": "http://127.0.0.1:11434",
+                "comfyui": "http://127.0.0.1:8188",
+                "mesh3d": "http://127.0.0.1:8080",
+            },
+            "cors": {"allow_origin": "*"},
+        }
+    with cfg_path.open("r", encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def probe_service(url: str, timeout: float = 0.5) -> dict[str, Any]:
+    try:
+        req = urllib.request.Request(url, method="GET")
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return {"reachable": True, "status": resp.status, "url": url}
+    except urllib.error.HTTPError as exc:
+        return {"reachable": True, "status": exc.code, "url": url}
+    except Exception as exc:
+        return {"reachable": False, "error": str(exc), "url": url}
+
+
+def make_handler(engine: GuardrailEngine, endpoints: dict[str, Any]) -> type[BaseHTTPRequestHandler]:
+    allow_origin = endpoints.get("cors", {}).get("allow_origin", "*")
+    services = endpoints.get("services", {})
+
+    class StudioGatewayHandler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            sys.stderr.write(f"[StudioGateway] {self.address_string()} - {format % args}\n")
+
+        def _send_cors_headers(self) -> None:
+            self.send_header("Access-Control-Allow-Origin", allow_origin)
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+
+        def _send_json(self, status: int, payload: Any) -> None:
+            raw = json.dumps(payload, indent=2).encode("utf-8")
+            self.send_response(status)
+            self._send_cors_headers()
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def _send_bytes(self, status: int, content_type: str, data: bytes) -> None:
+            self.send_response(status)
+            self._send_cors_headers()
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _read_json_body(self) -> dict[str, Any]:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length <= 0:
+                return {}
+            raw = self.rfile.read(length)
+            try:
+                return json.loads(raw.decode("utf-8"))
+            except json.JSONDecodeError as exc:
+                raise GuardrailValidationError(f"Invalid JSON body: {exc}") from exc
+
+        def do_OPTIONS(self) -> None:  # noqa: N802
+            self.send_response(HTTPStatus.NO_CONTENT)
+            self._send_cors_headers()
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def do_GET(self) -> None:  # noqa: N802
+            path = urllib.parse.urlparse(self.path).path
+
+            if path == "/health":
+                ollama_url = services.get("ollama", "http://127.0.0.1:11434")
+                comfy_url = services.get("comfyui", "http://127.0.0.1:8188")
+                mesh_url = services.get("mesh3d", "http://127.0.0.1:8080")
+                targets = {
+                    "ollama": f"{ollama_url.rstrip('/')}/api/tags",
+                    "comfyui": f"{comfy_url.rstrip('/')}/system_stats",
+                    "mesh3d": mesh_url.rstrip("/"),
+                }
+                with ThreadPoolExecutor(max_workers=3) as pool:
+                    futures = {name: pool.submit(probe_service, url) for name, url in targets.items()}
+                    probed = {name: fut.result() for name, fut in futures.items()}
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "status": "ok",
+                        "policy_mode": engine.constitution.get("policy_mode", "studio_owned"),
+                        "default_profile": engine.constitution.get("default_profile"),
+                        "services": probed,
+                    },
+                )
+                return
+
+            if path == "/guardrails":
+                self._send_json(HTTPStatus.OK, engine.load_constitution())
+                return
+
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": f"Unknown GET endpoint: {path}"})
+
+        def do_PUT(self) -> None:  # noqa: N802
+            path = urllib.parse.urlparse(self.path).path
+            if path != "/guardrails":
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": f"Unknown PUT endpoint: {path}"})
+                return
+
+            try:
+                body = self._read_json_body()
+                saved = engine.save_constitution(body)
+                self._send_json(HTTPStatus.OK, {"saved": True, "constitution": saved})
+            except GuardrailValidationError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+
+        def do_POST(self) -> None:  # noqa: N802
+            path = urllib.parse.urlparse(self.path).path
+
+            try:
+                body = self._read_json_body()
+            except GuardrailValidationError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                return
+
+            if path == "/guardrails/preview":
+                try:
+                    refined = engine.refine_prompt(
+                        prompt=body.get("prompt", ""),
+                        profile_id=body.get("profile"),
+                        extra_negative=body.get("extra_negative", ""),
+                        use_ollama=bool(body.get("use_ollama", False)),
+                        ollama_url=services.get("ollama", "http://127.0.0.1:11434"),
+                        seed=body.get("seed"),
+                    )
+                    workflow = engine.build_comfy_workflow(refined)
+                    self._send_json(
+                        HTTPStatus.OK,
+                        {"refined": refined.to_dict(), "workflow": workflow},
+                    )
+                except GuardrailBlockedError as exc:
+                    self._send_json(
+                        HTTPStatus.UNPROCESSABLE_ENTITY,
+                        {"blocked": True, "matched_terms": exc.matched_terms, "error": str(exc)},
+                    )
+                except (GuardrailValidationError, FileNotFoundError) as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                return
+
+            if path == "/chat":
+                self._handle_chat(body)
+                return
+
+            if path == "/generate/image":
+                self._handle_generate_image(body)
+                return
+
+            if path == "/generate/3d":
+                self._handle_generate_3d(body)
+                return
+
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": f"Unknown POST endpoint: {path}"})
+
+        def _handle_chat(self, body: dict[str, Any]) -> None:
+            messages = body.get("messages")
+            if not messages or not isinstance(messages, list):
+                prompt = str(body.get("prompt", "")).strip()
+                if not prompt:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Provide 'messages' or 'prompt'."})
+                    return
+                messages = [{"role": "user", "content": prompt}]
+
+            last_user = next(
+                (m.get("content", "") for m in reversed(messages) if m.get("role") == "user"),
+                "",
+            )
+            try:
+                warnings = engine.check_input(last_user)
+            except GuardrailBlockedError as exc:
+                self._send_json(
+                    HTTPStatus.UNPROCESSABLE_ENTITY,
+                    {"blocked": True, "matched_terms": exc.matched_terms, "error": str(exc)},
+                )
+                return
+            except GuardrailValidationError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                return
+
+            refiner_cfg = engine.constitution.get("prompt_refiner", {})
+            model = body.get("model") or refiner_cfg.get("ollama_model", "qwen2.5:14b")
+            system_prompt = refiner_cfg.get("system_prompt", "")
+            ollama_url = services.get("ollama", "http://127.0.0.1:11434").rstrip("/")
+
+            full_messages = []
+            if system_prompt:
+                full_messages.append({"role": "system", "content": system_prompt})
+            full_messages.extend(messages)
+
+            payload = json.dumps(
+                {"model": model, "stream": False, "messages": full_messages}
+            ).encode("utf-8")
+
+            try:
+                req = urllib.request.Request(
+                    f"{ollama_url}/api/chat",
+                    data=payload,
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    result = json.loads(resp.read().decode("utf-8"))
+                result["studio_warnings"] = warnings
+                self._send_json(HTTPStatus.OK, result)
+            except Exception as exc:
+                self._send_json(
+                    HTTPStatus.BAD_GATEWAY,
+                    {"error": f"Ollama unreachable at {ollama_url}: {exc}"},
+                )
+
+
+        def _handle_generate_image(self, body: dict[str, Any]) -> None:
+            try:
+                refined = engine.refine_prompt(
+                    prompt=body.get("prompt", ""),
+                    profile_id=body.get("profile"),
+                    extra_negative=body.get("extra_negative", ""),
+                    use_ollama=bool(body.get("use_ollama", False)),
+                    ollama_url=services.get("ollama", "http://127.0.0.1:11434"),
+                    seed=body.get("seed"),
+                )
+                workflow = engine.build_comfy_workflow(refined)
+            except GuardrailBlockedError as exc:
+                self._send_json(
+                    HTTPStatus.UNPROCESSABLE_ENTITY,
+                    {"blocked": True, "matched_terms": exc.matched_terms, "error": str(exc)},
+                )
+                return
+            except (GuardrailValidationError, FileNotFoundError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                return
+
+            comfy_url = services.get("comfyui", "http://127.0.0.1:8188").rstrip("/")
+            submit_payload = json.dumps(
+                {"prompt": workflow, "client_id": str(uuid.uuid4())}
+            ).encode("utf-8")
+
+            try:
+                req = urllib.request.Request(
+                    f"{comfy_url}/prompt",
+                    data=submit_payload,
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    queued = json.loads(resp.read().decode("utf-8"))
+                prompt_id = queued["prompt_id"]
+            except Exception as exc:
+                self._send_json(
+                    HTTPStatus.BAD_GATEWAY,
+                    {
+                        "error": f"ComfyUI unreachable at {comfy_url}: {exc}",
+                        "refined": refined.to_dict(),
+                    },
+                )
+                return
+
+            deadline = time.monotonic() + float(body.get("timeout", 120))
+            image_info: dict[str, Any] | None = None
+            while time.monotonic() < deadline:
+                try:
+                    with urllib.request.urlopen(
+                        f"{comfy_url}/history/{prompt_id}", timeout=10
+                    ) as hist_resp:
+                        history = json.loads(hist_resp.read().decode("utf-8"))
+                    if prompt_id in history:
+                        outputs = history[prompt_id].get("outputs", {})
+                        for node_out in outputs.values():
+                            images = node_out.get("images") or []
+                            if images:
+                                image_info = images[0]
+                                break
+                        if image_info:
+                            break
+                except Exception:
+                    pass
+                time.sleep(1.0)
+
+            if not image_info:
+                self._send_json(
+                    HTTPStatus.GATEWAY_TIMEOUT,
+                    {"error": f"Timed out waiting for ComfyUI prompt_id={prompt_id}"},
+                )
+                return
+
+            query = urllib.parse.urlencode(
+                {
+                    "filename": image_info["filename"],
+                    "subfolder": image_info.get("subfolder", ""),
+                    "type": image_info.get("type", "output"),
+                }
+            )
+            try:
+                with urllib.request.urlopen(f"{comfy_url}/view?{query}", timeout=20) as img_resp:
+                    png_bytes = img_resp.read()
+                validation = engine.validate_png_bytes(png_bytes)
+            except GuardrailValidationError as exc:
+                self._send_json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": str(exc)})
+                return
+            except Exception as exc:
+                self._send_json(
+                    HTTPStatus.BAD_GATEWAY,
+                    {"error": f"Failed fetching ComfyUI image: {exc}"},
+                )
+                return
+
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "refined": refined.to_dict(),
+                    "validation": validation,
+                    "filename": image_info["filename"],
+                    "image_base64": base64.b64encode(png_bytes).decode("ascii"),
+                },
+            )
+
+
+        def _handle_generate_3d(self, body: dict[str, Any]) -> None:
+            mesh_url = services.get("mesh3d", "http://127.0.0.1:8080").rstrip("/")
+            prompt = str(body.get("prompt", "")).strip()
+            image_b64 = body.get("image_base64")
+
+            if not prompt and not image_b64:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    {"error": "Provide 'image_base64' and/or 'prompt' for 3D generation."},
+                )
+                return
+
+            if prompt:
+                try:
+                    engine.check_input(prompt)
+                except GuardrailBlockedError as exc:
+                    self._send_json(
+                        HTTPStatus.UNPROCESSABLE_ENTITY,
+                        {"blocked": True, "matched_terms": exc.matched_terms, "error": str(exc)},
+                    )
+                    return
+
+            forward_payload = json.dumps(
+                {
+                    "prompt": prompt,
+                    "image_base64": image_b64,
+                    "texture": bool(body.get("texture", True)),
+                }
+            ).encode("utf-8")
+
+            try:
+                req = urllib.request.Request(
+                    f"{mesh_url}/generate",
+                    data=forward_payload,
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=240) as resp:
+                    glb_bytes = resp.read()
+                engine.validate_glb_bytes(glb_bytes)
+                self._send_bytes(HTTPStatus.OK, "model/gltf-binary", glb_bytes)
+            except GuardrailValidationError as exc:
+                self._send_json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": str(exc)})
+            except Exception as exc:
+                self._send_json(
+                    HTTPStatus.BAD_GATEWAY,
+                    {"error": f"3D mesh server unreachable at {mesh_url}: {exc}"},
+                )
+
+    return StudioGatewayHandler
+
+
+def create_server(
+    host: str = "127.0.0.1",
+    port: int = 8787,
+    constitution_path: Path | str = DEFAULT_CONSTITUTION_PATH,
+    workflow_path: Path | str = DEFAULT_WORKFLOW_PATH,
+    endpoints_path: Path | str = DEFAULT_ENDPOINTS_PATH,
+) -> ThreadingHTTPServer:
+    endpoints = load_endpoints(endpoints_path)
+    engine = GuardrailEngine(
+        constitution_path=constitution_path,
+        workflow_path=workflow_path,
+    )
+    handler = make_handler(engine, endpoints)
+    return ThreadingHTTPServer((host, port), handler)
+
+
+def main() -> None:
+    endpoints = load_endpoints()
+    gw = endpoints.get("gateway", {})
+
+    parser = argparse.ArgumentParser(description="StudioAI Local Guardrail Gateway")
+    parser.add_argument("--host", default=gw.get("host", "127.0.0.1"))
+    parser.add_argument("--port", type=int, default=int(gw.get("port", 8787)))
+    args = parser.parse_args()
+
+    server = create_server(host=args.host, port=args.port)
+    print(f"StudioAI Gateway listening on http://{args.host}:{args.port}")
+    print("Press Ctrl+C to stop.")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nShutting down StudioAI Gateway.")
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()
+

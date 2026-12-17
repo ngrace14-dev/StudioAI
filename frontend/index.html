@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StudioAI — Guardrail Architect &amp; 3D Workbench</title>
+  <style>
+    :root {
+      --bg: #0d1017;
+      --panel: #151a24;
+      --panel-2: #1b2230;
+      --border: #2a3448;
+      --text: #e6ecf5;
+      --muted: #93a1b8;
+      --accent: #6c8cff;
+      --accent-2: #39d0a8;
+      --danger: #ff5f6d;
+      --warn: #ffb84d;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 20px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand h1 { margin: 0; font-size: 1.1rem; letter-spacing: 0.02em; }
+    .badge {
+      font-size: 0.72rem;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(57, 208, 168, 0.14);
+      color: var(--accent-2);
+      border: 1px solid rgba(57, 208, 168, 0.35);
+    }
+    .status-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.78rem;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #5a6578; }
+    .dot.ok { background: var(--accent-2); }
+    .dot.bad { background: var(--danger); }
+    .gateway-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    input, select, textarea, button {
+      font: inherit;
+      color: var(--text);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+    button {
+      cursor: pointer;
+      font-weight: 600;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #081020; }
+    button.primary:hover { filter: brightness(1.08); }
+    button.secondary { background: var(--panel-2); }
+    button.secondary:hover { border-color: var(--accent); }
+    button.success { background: var(--accent-2); border-color: var(--accent-2); color: #052019; }
+    nav.tabs {
+      display: flex;
+      gap: 8px;
+      padding: 12px 20px 0;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel);
+    }
+    nav.tabs button {
+      border-bottom-left-radius: 0;
+      border-bottom-right-radius: 0;
+      border-bottom: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 10px 14px;
+    }
+    nav.tabs button.active {
+      background: var(--bg);
+      color: var(--text);
+      border-color: var(--border);
+    }
+    main { padding: 18px 20px; max-width: 1440px; margin: 0 auto; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 980px) { .grid-2 { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .card h2 { margin: 0; font-size: 0.98rem; }
+    label { display: flex; flex-direction: column; gap: 5px; font-size: 0.82rem; color: var(--muted); }
+    textarea { resize: vertical; min-height: 76px; line-height: 1.4; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .row > * { flex: 1; }
+    .row.tight > * { flex: 0 0 auto; }
+    pre.codebox {
+      margin: 0;
+      padding: 12px;
+      background: #0a0d13;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.78rem;
+      overflow: auto;
+      max-height: 260px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .preview-img {
+      width: 100%;
+      max-height: 360px;
+      object-fit: contain;
+      background: #090c11;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    #viewport3d {
+      width: 100%;
+      height: 380px;
+      background: radial-gradient(circle at center, #1b2436 0%, #0a0d13 100%);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      position: relative;
+      overflow: hidden;
+    }
+    .hidden { display: none !important; }
+    .notice {
+      font-size: 0.82rem;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: rgba(108, 140, 255, 0.12);
+      border: 1px solid rgba(108, 140, 255, 0.3);
+      color: #c8d6ff;
+    }
+    .notice.err {
+      background: rgba(255, 95, 109, 0.12);
+      border-color: rgba(255, 95, 109, 0.4);
+      color: #ffc5cb;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>StudioAI</h1>
+      <span class="badge" id="policyBadge">Studio-Owned Guardrails</span>
+    </div>
+    <div class="status-bar">
+      <span class="pill"><span class="dot" id="dotGateway"></span>Gateway</span>
+      <span class="pill"><span class="dot" id="dotOllama"></span>Ollama</span>
+      <span class="pill"><span class="dot" id="dotComfy"></span>ComfyUI</span>
+      <span class="pill"><span class="dot" id="dotMesh"></span>3D Mesh</span>
+    </div>
+    <div class="gateway-bar">
+      <input id="gatewayUrl" type="text" value="http://127.0.0.1:8787" style="width: 220px" title="Gateway or Tunnel URL" />
+      <button class="secondary" id="btnCheckHealth">Connect</button>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="active" data-tab="workbench">Prompt Sandbox &amp; 3D Studio</button>
+    <button data-tab="architect">Guardrail Architect (From Zero)</button>
+  </nav>
+
+  <main>
+    <div id="globalNotice" class="notice hidden" style="margin-bottom: 14px"></div>
+
+    <!-- TAB 1: WORKBENCH -->
+    <section id="tab-workbench" class="grid-2">
+      <div class="card">
+        <h2>1. Prompt &amp; Guardrail Sandbox</h2>
+        <label>
+          Guardrail Profile
+          <select id="profileSelect"></select>
+        </label>
+        <label>
+          Character / Asset Prompt
+          <textarea id="promptInput" placeholder="e.g. fantasy sorceress wearing a dramatic deep-V velvet evening dress, gold trim, full body"></textarea>
+        </label>
+        <label>
+          Extra Negative Terms (optional)
+          <input id="extraNegInput" type="text" placeholder="e.g. cape, hat" />
+        </label>
+        <div class="row tight">
+          <label style="flex-direction: row; align-items: center; gap: 8px; color: var(--text);">
+            <input id="useOllamaToggle" type="checkbox" />
+            Enhance via Local Ollama Refiner
+          </label>
+          <input id="seedInput" type="number" placeholder="Seed (random)" style="width: 140px;" />
+        </div>
+        <div class="row">
+          <button class="secondary" id="btnPreview">Preview Guardrails</button>
+          <button class="primary" id="btnGenImage">Generate Concept (.PNG)</button>
+          <button class="success" id="btnGen3D">Generate 3D Mesh (.GLB)</button>
+        </div>
+
+        <h2>Tier 1 &amp; Tier 2 Guardrail Output</h2>
+        <pre class="codebox" id="refinedOutput">Click "Preview Guardrails" to inspect how your studio rules transform the prompt and ComfyUI parameters.</pre>
+      </div>
+
+      <div class="card">
+        <h2>2. Concept Art &amp; Interactive 3D Viewport</h2>
+        <img id="conceptImg" class="preview-img hidden" alt="Generated concept art" />
+        <div id="viewport3d"></div>
+        <div class="row tight">
+          <button class="secondary" id="btnToggleWireframe">Toggle Wireframe</button>
+          <button class="secondary" id="btnDownloadGlb" disabled>Download .GLB</button>
+          <label style="flex-direction: row; align-items: center; gap: 6px; margin-left: auto;">
+            Load local .GLB:
+            <input id="fileGlbInput" type="file" accept=".glb,.gltf" style="padding: 4px;" />
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: GUARDRAIL ARCHITECT -->
+    <section id="tab-architect" class="grid-2 hidden">
+      <div class="card">
+        <h2>Studio Constitution (Input &amp; Refiner Rules)</h2>
+        <label>
+          Blocked Terms (comma-separated — empty by default, you define boundaries from zero)
+          <input id="archBlockedTerms" type="text" placeholder="e.g. watermark_logo, forbidden_brand" />
+        </label>
+        <label>
+          Warning Terms (comma-separated — logs warning without blocking)
+          <input id="archWarnTerms" type="text" />
+        </label>
+        <label>
+          Ollama System Prompt (Prompt Refiner Constitution)
+          <textarea id="archSystemPrompt" style="min-height: 110px;"></textarea>
+        </label>
+        <div class="row">
+          <label>
+            Ollama Model
+            <input id="archOllamaModel" type="text" />
+          </label>
+          <label>
+            Max GLB Size (MB)
+            <input id="archMaxGlb" type="number" />
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Profile Style &amp; Sampler Locks</h2>
+        <label>
+          Editing Profile
+          <select id="archProfileSelect"></select>
+        </label>
+        <label>
+          Positive Prefix (Framing / Silhouette / Background)
+          <textarea id="archPosPrefix"></textarea>
+        </label>
+        <label>
+          Positive Suffix (Lighting / Quality)
+          <textarea id="archPosSuffix"></textarea>
+        </label>
+        <label>
+          Negative Prompt
+          <textarea id="archNegPrompt"></textarea>
+        </label>
+        <div class="row">
+          <label>Checkpoint <input id="archCkpt" type="text" /></label>
+          <label>Width <input id="archWidth" type="number" /></label>
+          <label>Height <input id="archHeight" type="number" /></label>
+          <label>Steps <input id="archSteps" type="number" /></label>
+          <label>CFG <input id="archCfg" type="number" step="0.1" /></label>
+        </div>
+        <div class="row">
+          <button class="primary" id="btnSaveGuardrails">Save Guardrails to Gateway</button>
+          <button class="secondary" id="btnReloadGuardrails">Reload from Disk</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+  <script type="module">
+    import * as THREE from "three";
+    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+    import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+
+    const $ = (id) => document.getElementById(id);
+    const gatewayInput = $("gatewayUrl");
+    const savedGateway = localStorage.getItem("studioai_gateway_url");
+    if (savedGateway) gatewayInput.value = savedGateway;
+
+    let constitution = null;
+    let lastConceptBase64 = null;
+    let lastGlbBlobUrl = null;
+    let wireframeMode = false;
+    let loadedModel = null;
+
+    // --- Three.js 3D Viewport ---
+    const vp = $("viewport3d");
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(45, vp.clientWidth / vp.clientHeight, 0.05, 100);
+    camera.position.set(0, 1.4, 3.2);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setSize(vp.clientWidth, vp.clientHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    vp.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.target.set(0, 0.8, 0);
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.85));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.5);
+    keyLight.position.set(3, 5, 4);
+    scene.add(keyLight);
+    const rimLight = new THREE.DirectionalLight(0x88aaff, 0.7);
+    rimLight.position.set(-3, 2, -4);
+    scene.add(rimLight);
+    scene.add(new THREE.GridHelper(6, 12, 0x2a3448, 0x1b2230));
+
+    const gltfLoader = new GLTFLoader();
+    function loadGlbArrayBuffer(buffer) {
+      if (loadedModel) scene.remove(loadedModel);
+      gltfLoader.parse(buffer, "", (gltf) => {
+        loadedModel = gltf.scene;
+        const box = new THREE.Box3().setFromObject(loadedModel);
+        const size = box.getSize(new THREE.Vector3());
+        const center = box.getCenter(new THREE.Vector3());
+        const maxDim = Math.max(size.x, size.y, size.z) || 1;
+        const scale = 1.8 / maxDim;
+        loadedModel.scale.setScalar(scale);
+        loadedModel.position.sub(center.multiplyScalar(scale));
+        loadedModel.position.y += (size.y * scale) / 2;
+        scene.add(loadedModel);
+        controls.target.set(0, (size.y * scale) / 2, 0);
+        controls.update();
+      }, (err) => showNotice("Failed to parse .GLB: " + err, true));
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+    window.addEventListener("resize", () => {
+      camera.aspect = vp.clientWidth / vp.clientHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(vp.clientWidth, vp.clientHeight);
+    });
+
+    // --- Helpers ---
+    const apiBase = () => gatewayInput.value.trim().replace(/\/+$/, "");
+    function showNotice(msg, isError = false) {
+      const el = $("globalNotice");
+      el.textContent = msg;
+      el.classList.remove("hidden", "err");
+      if (isError) el.classList.add("err");
+    }
+    function setDot(id, ok) {
+      const el = $(id);
+      el.classList.remove("ok", "bad");
+      el.classList.add(ok ? "ok" : "bad");
+    }
+
+    async function apiJson(path, options = {}) {
+      const res = await fetch(`${apiBase()}${path}`, {
+        headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+        ...options,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      return data;
+    }
+
+    // --- Tabs ---
+    document.querySelectorAll("nav.tabs button").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("nav.tabs button").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const tab = btn.dataset.tab;
+        $("tab-workbench").classList.toggle("hidden", tab !== "workbench");
+        $("tab-architect").classList.toggle("hidden", tab !== "architect");
+      });
+    });
+
+    // --- Health & Guardrails Sync ---
+    async function checkHealth() {
+      localStorage.setItem("studioai_gateway_url", apiBase());
+      try {
+        const h = await apiJson("/health");
+        setDot("dotGateway", h.status === "ok");
+        setDot("dotOllama", !!h.services?.ollama?.reachable);
+        setDot("dotComfy", !!h.services?.comfyui?.reachable);
+        setDot("dotMesh", !!h.services?.mesh3d?.reachable);
+        $("policyBadge").textContent = `Policy: ${h.policy_mode || "studio_owned"}`;
+        await loadGuardrails();
+        showNotice("Connected to StudioAI Gateway.");
+      } catch (err) {
+        setDot("dotGateway", false);
+        showNotice("Gateway unreachable: " + err.message, true);
+      }
+    }
+
+    function populateProfileSelects() {
+      if (!constitution?.profiles) return;
+      const entries = Object.entries(constitution.profiles);
+      for (const sel of [$("profileSelect"), $("archProfileSelect")]) {
+        const prev = sel.value;
+        sel.innerHTML = "";
+        for (const [id, prof] of entries) {
+          const opt = document.createElement("option");
+          opt.value = id;
+          opt.textContent = prof.label || id;
+          sel.appendChild(opt);
+        }
+        sel.value = prev && constitution.profiles[prev] ? prev : (constitution.default_profile || entries[0][0]);
+      }
+      renderArchitectFields();
+    }
+
+    function renderArchitectFields() {
+      if (!constitution) return;
+      $("archBlockedTerms").value = (constitution.input_guardrails?.blocked_terms || []).join(", ");
+      $("archWarnTerms").value = (constitution.input_guardrails?.warn_terms || []).join(", ");
+      $("archSystemPrompt").value = constitution.prompt_refiner?.system_prompt || "";
+      $("archOllamaModel").value = constitution.prompt_refiner?.ollama_model || "";
+      $("archMaxGlb").value = constitution.output_guardrails?.max_glb_size_mb ?? 150;
+
+      const pid = $("archProfileSelect").value;
+      const prof = constitution.profiles[pid];
+      if (!prof) return;
+      $("archPosPrefix").value = prof.positive_prefix || "";
+      $("archPosSuffix").value = prof.positive_suffix || "";
+      $("archNegPrompt").value = prof.negative_prompt || "";
+      $("archCkpt").value = prof.sampler_locks?.checkpoint || "";
+      $("archWidth").value = prof.sampler_locks?.width ?? 1024;
+      $("archHeight").value = prof.sampler_locks?.height ?? 1024;
+      $("archSteps").value = prof.sampler_locks?.steps ?? 24;
+      $("archCfg").value = prof.sampler_locks?.cfg ?? 3.5;
+    }
+
+    async function loadGuardrails() {
+      constitution = await apiJson("/guardrails");
+      populateProfileSelects();
+    }
+
+    $("archProfileSelect").addEventListener("change", renderArchitectFields);
+    $("btnReloadGuardrails").addEventListener("click", () => loadGuardrails().then(() => showNotice("Reloaded guardrails from disk.")));
+    $("btnSaveGuardrails").addEventListener("click", async () => {
+      try {
+        const splitCsv = (v) => v.split(",").map((s) => s.trim()).filter(Boolean);
+        constitution.input_guardrails.blocked_terms = splitCsv($("archBlockedTerms").value);
+        constitution.input_guardrails.warn_terms = splitCsv($("archWarnTerms").value);
+        constitution.prompt_refiner.system_prompt = $("archSystemPrompt").value;
+        constitution.prompt_refiner.ollama_model = $("archOllamaModel").value.trim();
+        constitution.output_guardrails.max_glb_size_mb = Number($("archMaxGlb").value) || 150;
+        const prof = constitution.profiles[$("archProfileSelect").value];
+        prof.positive_prefix = $("archPosPrefix").value;
+        prof.positive_suffix = $("archPosSuffix").value;
+        prof.negative_prompt = $("archNegPrompt").value;
+        prof.sampler_locks.checkpoint = $("archCkpt").value.trim();
+        prof.sampler_locks.width = Number($("archWidth").value) || 1024;
+        prof.sampler_locks.height = Number($("archHeight").value) || 1024;
+        prof.sampler_locks.steps = Number($("archSteps").value) || 24;
+        prof.sampler_locks.cfg = Number($("archCfg").value) || 3.5;
+
+        const res = await apiJson("/guardrails", { method: "PUT", body: JSON.stringify(constitution) });
+        constitution = res.constitution;
+        populateProfileSelects();
+        showNotice("Saved custom studio guardrails to studio_constitution.json.");
+      } catch (err) {
+        showNotice("Failed saving guardrails: " + err.message, true);
+      }
+    });
+
+    function getPromptPayload() {
+      const seedVal = $("seedInput").value.trim();
+      return {
+        prompt: $("promptInput").value,
+        profile: $("profileSelect").value,
+        extra_negative: $("extraNegInput").value,
+        use_ollama: $("useOllamaToggle").checked,
+        seed: seedVal ? Number(seedVal) : null,
+      };
+    }
+
+    $("btnPreview").addEventListener("click", async () => {
+      try {
+        const res = await apiJson("/guardrails/preview", {
+          method: "POST",
+          body: JSON.stringify(getPromptPayload()),
+        });
+        $("refinedOutput").textContent = JSON.stringify(res.refined, null, 2);
+        showNotice("Guardrail preview ready.");
+      } catch (err) {
+        showNotice(err.message, true);
+      }
+    });
+
+    $("btnGenImage").addEventListener("click", async () => {
+      try {
+        showNotice("Submitting workflow to ComfyUI...");
+        const res = await apiJson("/generate/image", {
+          method: "POST",
+          body: JSON.stringify(getPromptPayload()),
+        });
+        $("refinedOutput").textContent = JSON.stringify(res.refined, null, 2);
+        lastConceptBase64 = res.image_base64;
+        const img = $("conceptImg");
+        img.src = `data:image/png;base64,${res.image_base64}`;
+        img.classList.remove("hidden");
+        showNotice(`Concept generated (${res.filename}).`);
+      } catch (err) {
+        showNotice(err.message, true);
+      }
+    });
+
+    $("btnGen3D").addEventListener("click", async () => {
+      try {
+        showNotice("Sending to 3D Mesh server (Hunyuan3D-2 / SF3D)...");
+        const res = await fetch(`${apiBase()}/generate/3d`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            prompt: $("promptInput").value,
+            image_base64: lastConceptBase64,
+            texture: true,
+          }),
+        });
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => ({}));
+          throw new Error(errJson.error || `HTTP ${res.status}`);
+        }
+        const buf = await res.arrayBuffer();
+        if (lastGlbBlobUrl) URL.revokeObjectURL(lastGlbBlobUrl);
+        lastGlbBlobUrl = URL.createObjectURL(new Blob([buf], { type: "model/gltf-binary" }));
+        $("btnDownloadGlb").disabled = false;
+        loadGlbArrayBuffer(buf);
+        showNotice("3D .GLB loaded into viewport.");
+      } catch (err) {
+        showNotice(err.message, true);
+      }
+    });
+
+    $("btnToggleWireframe").addEventListener("click", () => {
+      wireframeMode = !wireframeMode;
+      if (loadedModel) {
+        loadedModel.traverse((child) => {
+          if (child.isMesh && child.material) child.material.wireframe = wireframeMode;
+        });
+      }
+    });
+
+    $("btnDownloadGlb").addEventListener("click", () => {
+      if (!lastGlbBlobUrl) return;
+      const a = document.createElement("a");
+      a.href = lastGlbBlobUrl;
+      a.download = "studioai_mesh.glb";
+      a.click();
+    });
+
+    $("fileGlbInput").addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const buf = await file.arrayBuffer();
+      loadGlbArrayBuffer(buf);
+      showNotice(`Loaded local file: ${file.name}`);
+    });
+
+    $("btnCheckHealth").addEventListener("click", checkHealth);
+    checkHealth();
+  </script>
+</body>
+</html>
+

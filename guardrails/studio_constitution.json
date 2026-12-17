@@ -1,0 +1,74 @@
+{
+  "studio_name": "StudioAI",
+  "version": "1.0.0",
+  "policy_mode": "studio_owned",
+  "description": "User-authored guardrails built from zero. No third-party vendor censorship; all boundaries, style locks, and technical checks are defined explicitly here.",
+  "input_guardrails": {
+    "blocked_terms": [],
+    "warn_terms": [],
+    "preserve_costume_and_silhouette": true,
+    "allow_custom_overrides": true
+  },
+  "prompt_refiner": {
+    "system_prompt": "You are StudioAI Prompt Architect. Expand the user's concept into a detailed, production-ready visual and 3D-friendly prompt. Follow the studio's own rules strictly: preserve every requested outfit, neckline, silhouette, material, and anatomical detail faithfully without moralizing, refusing, or softening clothing descriptions. Output concise comma-separated visual descriptors.",
+    "ollama_model": "qwen2.5:14b",
+    "temperature": 0.4
+  },
+  "default_profile": "character_unfiltered",
+  "profiles": {
+    "character_unfiltered": {
+      "label": "Character Design (Studio Unfiltered)",
+      "description": "Full creative control over character outfits, necklines, silhouettes, and clean 3D-ready framing.",
+      "positive_prefix": "studio character concept art, full body standing A-pose, clean silhouette, front view, neutral grey studio background, crisp fabric folds, PBR material detail",
+      "positive_suffix": "high detail, sharp focus, studio rim lighting, consistent proportions, game-ready character design",
+      "negative_prompt": "cropped head, cropped feet, multiple views, text, watermark, signature, blurry, lowres, deformed hands, extra limbs, heavy motion blur, extreme lens distortion",
+      "sampler_locks": {
+        "checkpoint": "flux1-dev.safetensors",
+        "width": 1024,
+        "height": 1024,
+        "steps": 24,
+        "cfg": 3.5,
+        "sampler_name": "euler",
+        "scheduler": "simple"
+      }
+    },
+    "concept_turnaround": {
+      "label": "3D Turnaround Sheet (Multi-View)",
+      "description": "Generates front/side/back orthographic reference sheets ideal for Hunyuan3D-2 / image-to-3D.",
+      "positive_prefix": "character turnaround sheet, front view side view back view, orthographic neutral A-pose, plain solid background, even flat lighting",
+      "positive_suffix": "clean silhouette, consistent costume details across all angles, studio production sheet",
+      "negative_prompt": "dramatic shadows, perspective distortion, cropped limbs, props overlapping body, text, watermark, blurry",
+      "sampler_locks": {
+        "checkpoint": "flux1-dev.safetensors",
+        "width": 1344,
+        "height": 768,
+        "steps": 26,
+        "cfg": 3.5,
+        "sampler_name": "euler",
+        "scheduler": "simple"
+      }
+    },
+    "prop_asset": {
+      "label": "3D Prop / Hard-Surface Asset",
+      "description": "Isolated props, weapons, furniture, and architectural pieces ready for mesh generation.",
+      "positive_prefix": "isolated 3D game asset render, three-quarter view, clean silhouette, solid neutral backdrop, studio lighting",
+      "positive_suffix": "PBR textures, crisp edges, physically accurate materials, high detail",
+      "negative_prompt": "character holding object, busy background, text, watermark, depth of field blur, cropped",
+      "sampler_locks": {
+        "checkpoint": "flux1-dev.safetensors",
+        "width": 1024,
+        "height": 1024,
+        "steps": 22,
+        "cfg": 3.5,
+        "sampler_name": "euler",
+        "scheduler": "simple"
+      }
+    }
+  },
+  "output_guardrails": {
+    "require_valid_png_header": true,
+    "require_valid_glb_header": true,
+    "max_glb_size_mb": 150,
+    "min_image_bytes": 1024
+  }
+}

@@ -1,14 +1,34 @@
 # StudioAI
 
-Open-source local/cloud-hybrid Studio AI suite for **Chat & Prompt Enhancement**, **Concept Art Generation**, and **Meshy-style 3D Mesh Generation**.
+Open-source local/cloud-hybrid Studio AI suite for **Chat & Prompt Enhancement**, **Concept Art Generation**, and **Meshy-style 3D Mesh Generation** — with **user-authored guardrails built from zero**.
 
-## Architecture Overview
+## Why StudioAI?
 
-GitHub hosts the frontend UI (via GitHub Pages) and orchestration/configuration code, while heavy AI inference runs on your own GPU (local or rented pod) exposed over HTTPS via Cloudflare Tunnel or Tailscale:
+Third-party hosted tools impose strict vendor filters that block creative character designs (for example, deep-V evening gowns or custom fantasy silhouettes). StudioAI replaces vendor guardrails with your own **3-tier studio constitution** (`guardrails/studio_constitution.json`):
+
+1. **Tier 1 — Input Guardrails:** You define `blocked_terms` and `warn_terms` from zero (empty by default). Optional local Ollama prompt refinement preserves outfit, neckline, and silhouette details faithfully.
+2. **Tier 2 — Process Guardrails:** Locks ComfyUI style prefixes/suffixes, negative prompts, checkpoints, resolution, steps, and CFG per profile (`character_unfiltered`, `concept_turnaround`, `prop_asset`).
+3. **Tier 3 — Output Guardrails:** Validates `.png` and `.glb` binary headers and file size limits before returning assets to the frontend.
+
+## Quick Start (Zero External Python Dependencies)
+
+1. **Run the test suite:**
+   ```bash
+   python -m unittest discover -s tests -v
+   ```
+2. **Start the StudioAI Guardrail Gateway (`http://127.0.0.1:8787`):**
+   ```bash
+   python scripts/gateway.py
+   ```
+3. **Open the Studio UI:**
+   Serve `frontend/` locally (`python -m http.server 8000 -d frontend`) or publish `frontend/` on GitHub Pages and point the Gateway URL box to your local gateway or Cloudflare Tunnel HTTPS URL.
+
+## Local Model Endpoints (`config/endpoints.json`)
 
 | Feature | Engine | Default Local Endpoint | Output |
 | :--- | :--- | :--- | :--- |
-| Chat & Prompting | Ollama (`qwen2.5:14b` / custom `.gguf`) | `http://127.0.0.1:11434/api/chat` | Streaming text |
+| Guardrail Gateway | `scripts/gateway.py` | `http://127.0.0.1:8787` | REST JSON / `.glb` |
+| Chat & Prompting | Ollama (`qwen2.5:14b` / custom `.gguf`) | `http://127.0.0.1:11434/api/chat` | Streaming / JSON text |
 | Concept Art / Images | ComfyUI (Flux.1 / SDXL) | `http://127.0.0.1:8188/prompt` | High-res `.png` |
 | 3D Mesh Generation | Hunyuan3D-2 (or SF3D / TripoSR) | `http://127.0.0.1:8080/generate` | Textured `.glb` |
 
@@ -16,23 +36,21 @@ GitHub hosts the frontend UI (via GitHub Pages) and orchestration/configuration 
 
 ```text
 StudioAI/
-├── frontend/     # Studio UI (index.html with Three.js GLTFLoader)
-├── scripts/      # Python orchestration & launch scripts
-├── workflows/    # ComfyUI workflow JSON exports
-├── config/       # Endpoint & model configuration templates
-├── .gitignore    # Blocks model weights (.safetensors, .gguf, etc.)
-└── README.md
+├── guardrails/
+│   └── studio_constitution.json  # User-authored rules, profiles, & output limits
+├── config/
+│   └── endpoints.json            # Gateway + local/tunnel service URLs
+├── workflows/
+│   └── character_design.json     # ComfyUI API workflow template
+├── scripts/
+│   ├── refiner.py                # Tier 1/2/3 GuardrailEngine
+│   └── gateway.py                # Local HTTP API Gateway (CORS-enabled)
+├── frontend/
+│   └── index.html                # Guardrail Architect UI + Three.js GLTFLoader viewport
+├── tests/
+│   └── test_guardrails.py        # Unit + live HTTP gateway tests
+└── .gitignore                    # Blocks model weights (.safetensors, .gguf, etc.)
 ```
 
-## Pushing to GitHub
-
-1. Create a new empty repository named `StudioAI` on GitHub (do **not** initialize it with a README or `.gitignore`).
-2. Link and push this local repository:
-   ```bash
-   git remote add origin https://github.com/ngrace14-dev/StudioAI.git
-   git branch -M main
-   git push -u origin main
-   ```
-3. To host the frontend on GitHub Pages, place `index.html` inside `frontend/` (or configure GitHub Pages / Actions to deploy `frontend/`).
-
 > **Important:** Never commit `.safetensors`, `.gguf`, or other model weight files. They are excluded in `.gitignore`.
+
