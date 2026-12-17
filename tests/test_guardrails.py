@@ -18,7 +18,8 @@ SCRIPTS_DIR = ROOT_DIR / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from gateway import create_server, save_history_asset  # noqa: E402
+from gateway import create_server, load_endpoints, save_history_asset  # noqa: E402
+from launcher import build_parser  # noqa: E402
 from refiner import (  # noqa: E402
     DEFAULT_CONSTITUTION_PATH,
     DEFAULT_WORKFLOW_PATH,
@@ -118,6 +119,7 @@ class TestGatewayHTTP(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.constitution_copy = self.tmp / "studio_constitution.json"
         self.assets_dir = self.tmp / "assets"
+        self.local_endpoints = self.tmp / "local.json"
         shutil.copy2(DEFAULT_CONSTITUTION_PATH, self.constitution_copy)
         self.server = create_server(
             host="127.0.0.1",
@@ -125,6 +127,7 @@ class TestGatewayHTTP(unittest.TestCase):
             constitution_path=self.constitution_copy,
             workflow_path=DEFAULT_WORKFLOW_PATH,
             assets_dir=self.assets_dir,
+            local_endpoints_path=self.local_endpoints,
         )
         self.port = self.server.server_address[1]
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -205,6 +208,34 @@ class TestGatewayHTTP(unittest.TestCase):
         ) as resp:
             self.assertEqual(resp.status, 200)
             self.assertEqual(resp.read(), fake_glb)
+
+    def test_endpoints_and_launcher_parser(self) -> None:
+        status, eps = self._req("GET", "/endpoints")
+        self.assertEqual(status, 200)
+        self.assertIn("comfyui", eps["services"])
+
+        status, updated = self._req(
+            "PUT",
+            "/endpoints",
+            {"services": {"comfyui": "https://pod-8188.proxy.runpod.net/"}},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            updated["services"]["comfyui"],
+            "https://pod-8188.proxy.runpod.net",
+        )
+        merged = load_endpoints(local_path=self.local_endpoints)
+        self.assertEqual(
+            merged["services"]["comfyui"],
+            "https://pod-8188.proxy.runpod.net",
+        )
+
+        parsed = build_parser().parse_args(
+            ["--setup-ollama", "--no-browser", "--comfyui-url", "https://example.com"]
+        )
+        self.assertTrue(parsed.setup_ollama)
+        self.assertTrue(parsed.no_browser)
+        self.assertEqual(parsed.comfyui_url, "https://example.com")
 
 
 if __name__ == "__main__":

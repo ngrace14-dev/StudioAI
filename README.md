@@ -40,8 +40,17 @@ You only need to start the engines you plan to use (the Gateway itself runs with
 
 ### Step 2: Turn On the StudioAI Guardrail Gateway (`http://127.0.0.1:8787`)
 
-Open a terminal inside `StudioAI/` and run:
+**Option 1 — One-Click Hybrid Launcher (Recommended):**
+```bash
+# Starts Ollama (with OLLAMA_ORIGINS=*), Gateway (:8787), and UI (:8000):
+python scripts/launcher.py
 
+# Or pass RunPod / Vast.ai cloud GPU URLs for ComfyUI & Hunyuan3D-2:
+python scripts/launcher.py --comfyui-url https://<pod>-8188.proxy.runpod.net --mesh3d-url https://<pod>-8080.proxy.runpod.net
+```
+*(See [`docs/CLOUD_CONNECTOR.md`](docs/CLOUD_CONNECTOR.md) for the full everyday laptop + RunPod/Vast.ai setup using lightweight `qwen2.5:3b` and `guardrails/Modelfile.studio`.)*
+
+**Option 2 — Gateway Only:**
 ```bash
 python scripts/gateway.py
 ```

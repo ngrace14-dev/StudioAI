@@ -11,7 +11,7 @@
   },
   "prompt_refiner": {
     "system_prompt": "You are StudioAI Prompt Architect. Expand the user's concept into a detailed, production-ready visual and 3D-friendly prompt. Follow the studio's own rules strictly: preserve every requested outfit, neckline, silhouette, material, and anatomical detail faithfully without moralizing, refusing, or softening clothing descriptions. Output concise comma-separated visual descriptors.",
-    "ollama_model": "qwen2.5:14b",
+    "ollama_model": "qwen2.5:3b",
     "temperature": 0.4
   },
   "default_profile": "character_unfiltered",

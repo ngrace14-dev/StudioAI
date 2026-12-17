@@ -38,6 +38,7 @@ from refiner import (  # noqa: E402
 
 ROOT_DIR = SCRIPTS_DIR.parent
 DEFAULT_ENDPOINTS_PATH = ROOT_DIR / "config" / "endpoints.json"
+DEFAULT_LOCAL_ENDPOINTS_PATH = ROOT_DIR / "config" / "local.json"
 DEFAULT_ASSETS_DIR = ROOT_DIR / "assets"
 
 
@@ -89,20 +90,57 @@ def save_history_asset(
     return meta
 
 
-def load_endpoints(path: Path | str = DEFAULT_ENDPOINTS_PATH) -> dict[str, Any]:
+def load_endpoints(
+    path: Path | str = DEFAULT_ENDPOINTS_PATH,
+    local_path: Path | str | None = DEFAULT_LOCAL_ENDPOINTS_PATH,
+) -> dict[str, Any]:
     cfg_path = Path(path)
-    if not cfg_path.exists():
-        return {
-            "gateway": {"host": "127.0.0.1", "port": 8787},
-            "services": {
-                "ollama": "http://127.0.0.1:11434",
-                "comfyui": "http://127.0.0.1:8188",
-                "mesh3d": "http://127.0.0.1:8080",
-            },
-            "cors": {"allow_origin": "*"},
-        }
-    with cfg_path.open("r", encoding="utf-8") as fh:
-        return json.load(fh)
+    data: dict[str, Any] = {
+        "gateway": {"host": "127.0.0.1", "port": 8787},
+        "services": {
+            "ollama": "http://127.0.0.1:11434",
+            "comfyui": "http://127.0.0.1:8188",
+            "mesh3d": "http://127.0.0.1:8080",
+        },
+        "cors": {"allow_origin": "*"},
+    }
+    if cfg_path.exists():
+        with cfg_path.open("r", encoding="utf-8") as fh:
+            loaded = json.load(fh)
+        for key in ("gateway", "services", "cors"):
+            if isinstance(loaded.get(key), dict):
+                data[key].update(loaded[key])
+
+    if local_path is not None:
+        lp = Path(local_path)
+        if lp.exists():
+            with lp.open("r", encoding="utf-8") as fh:
+                local_data = json.load(fh)
+            for key in ("gateway", "services", "cors"):
+                if isinstance(local_data.get(key), dict):
+                    data[key].update(local_data[key])
+    return data
+
+
+def save_local_endpoints(
+    services_updates: dict[str, str],
+    local_path: Path | str = DEFAULT_LOCAL_ENDPOINTS_PATH,
+) -> dict[str, Any]:
+    lp = Path(local_path)
+    current: dict[str, Any] = {}
+    if lp.exists():
+        with lp.open("r", encoding="utf-8") as fh:
+            current = json.load(fh)
+    services = current.setdefault("services", {})
+    for key in ("ollama", "comfyui", "mesh3d"):
+        val = services_updates.get(key)
+        if val is not None and str(val).strip():
+            services[key] = str(val).strip().rstrip("/")
+    lp.parent.mkdir(parents=True, exist_ok=True)
+    with lp.open("w", encoding="utf-8") as fh:
+        json.dump(current, fh, indent=2)
+        fh.write("\n")
+    return current
 
 
 def probe_service(url: str, timeout: float = 0.5) -> dict[str, Any]:
@@ -120,6 +158,7 @@ def make_handler(
     engine: GuardrailEngine,
     endpoints: dict[str, Any],
     assets_dir: Path = DEFAULT_ASSETS_DIR,
+    local_endpoints_path: Path = DEFAULT_LOCAL_ENDPOINTS_PATH,
 ) -> type[BaseHTTPRequestHandler]:
     allow_origin = endpoints.get("cors", {}).get("allow_origin", "*")
     services = endpoints.get("services", {})
@@ -208,6 +247,10 @@ def make_handler(
                 self._send_json(HTTPStatus.OK, engine.load_constitution())
                 return
 
+            if path == "/endpoints":
+                self._send_json(HTTPStatus.OK, {"services": services})
+                return
+
             if path == "/history":
                 self._send_json(HTTPStatus.OK, {"items": list_history_assets(assets_dir)})
                 return
@@ -229,6 +272,21 @@ def make_handler(
 
         def do_PUT(self) -> None:  # noqa: N802
             path = urllib.parse.urlparse(self.path).path
+            if path == "/endpoints":
+                try:
+                    body = self._read_json_body()
+                    updates = body.get("services", body)
+                    if not isinstance(updates, dict):
+                        raise GuardrailValidationError("Expected object with service URLs.")
+                    save_local_endpoints(updates, local_path=local_endpoints_path)
+                    for key in ("ollama", "comfyui", "mesh3d"):
+                        if key in updates and str(updates[key]).strip():
+                            services[key] = str(updates[key]).strip().rstrip("/")
+                    self._send_json(HTTPStatus.OK, {"saved": True, "services": services})
+                except GuardrailValidationError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                return
+
             if path != "/guardrails":
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": f"Unknown PUT endpoint: {path}"})
                 return
@@ -542,13 +600,24 @@ def create_server(
     workflow_path: Path | str = DEFAULT_WORKFLOW_PATH,
     endpoints_path: Path | str = DEFAULT_ENDPOINTS_PATH,
     assets_dir: Path | str = DEFAULT_ASSETS_DIR,
+    local_endpoints_path: Path | str | None = DEFAULT_LOCAL_ENDPOINTS_PATH,
 ) -> ThreadingHTTPServer:
-    endpoints = load_endpoints(endpoints_path)
+    endpoints = load_endpoints(endpoints_path, local_path=local_endpoints_path)
     engine = GuardrailEngine(
         constitution_path=constitution_path,
         workflow_path=workflow_path,
     )
-    handler = make_handler(engine, endpoints, assets_dir=Path(assets_dir))
+    resolved_local = (
+        Path(local_endpoints_path)
+        if local_endpoints_path is not None
+        else DEFAULT_LOCAL_ENDPOINTS_PATH
+    )
+    handler = make_handler(
+        engine,
+        endpoints,
+        assets_dir=Path(assets_dir),
+        local_endpoints_path=resolved_local,
+    )
     return ThreadingHTTPServer((host, port), handler)
 
 
