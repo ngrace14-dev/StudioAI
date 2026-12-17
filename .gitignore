@@ -1,0 +1,44 @@
+# Model weights & large binaries (never commit to GitHub)
+*.safetensors
+*.gguf
+*.ckpt
+*.pt
+*.pth
+*.bin
+*.onnx
+*.glb
+*.gltf
+models/
+checkpoints/
+loras/
+weights/
+
+# Python & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.Python
+venv/
+.venv/
+env/
+
+# Environment & local secrets/configs
+.env
+.env.local
+config/local.json
+
+# Node / frontend tooling (if used later)
+node_modules/
+dist/
+
+# Databases & logs
+*.db
+*.sqlite3
+*.log
+
+# OS & IDE files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
