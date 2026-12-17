@@ -237,6 +237,47 @@ class TestGatewayHTTP(unittest.TestCase):
         self.assertTrue(parsed.no_browser)
         self.assertEqual(parsed.comfyui_url, "https://example.com")
 
+    def test_hunyuan3d_payload_contract(self) -> None:
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        captured: dict = {}
+        fake_glb = make_fake_glb(48)
+
+        class MockMesh3D(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                return
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                captured["body"] = json.loads(self.rfile.read(length).decode("utf-8"))
+                self.send_response(200)
+                self.send_header("Content-Type", "model/gltf-binary")
+                self.send_header("Content-Length", str(len(fake_glb)))
+                self.end_headers()
+                self.wfile.write(fake_glb)
+
+        mock_mesh = HTTPServer(("127.0.0.1", 0), MockMesh3D)
+        mock_port = mock_mesh.server_address[1]
+        t = threading.Thread(target=mock_mesh.serve_forever, daemon=True)
+        t.start()
+        try:
+            self._req("PUT", "/endpoints", {"services": {"mesh3d": f"http://127.0.0.1:{mock_port}"}})
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{self.port}/generate/3d",
+                data=json.dumps({"prompt": "deep-V dress", "image_base64": "AAAA", "texture": True}).encode(),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.read(), fake_glb)
+            self.assertEqual(captured["body"]["image"], "AAAA")
+            self.assertEqual(captured["body"]["type"], "glb")
+            self.assertTrue(captured["body"]["texture"])
+        finally:
+            mock_mesh.shutdown()
+            mock_mesh.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

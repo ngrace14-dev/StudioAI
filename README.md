@@ -28,7 +28,7 @@ Want the super simple version? Read [`docs/CLOUD_CONNECTOR.md`](docs/CLOUD_CONNE
   ```
 
 ### 2. Turn On Your Art & 3D Makers
-* **If you have a strong gaming PC:** start **ComfyUI** (`python main.py --listen --enable-cors-header`) and **Hunyuan3D-2** (`python api_server.py --host 127.0.0.1 --port 8080`).
+* **If you have a strong gaming PC:** start **ComfyUI** (`python main.py --listen --enable-cors-header`) and **Hunyuan3D-2** (`python api_server.py --host 127.0.0.1 --port 8080 --enable_tex`).
 * **If you have an everyday laptop (like a $700 Dell):** rent a cheap **RunPod** or **Vast.ai** computer, start ComfyUI + Hunyuan3D-2 there, and copy the two links it gives you.
 
 ### 3. Turn On StudioAI (One Command)

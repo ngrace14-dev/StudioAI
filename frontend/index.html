@@ -624,22 +624,27 @@
       }
     });
 
+    async function runConceptGeneration() {
+      setStage("Tier 1/2 Guardrails -> Queuing ComfyUI Concept Art...");
+      showNotice("Submitting workflow to ComfyUI...");
+      const res = await apiJson("/generate/image", {
+        method: "POST",
+        body: JSON.stringify(getPromptPayload()),
+      });
+      $("refinedOutput").textContent = JSON.stringify(res.refined, null, 2);
+      lastConceptBase64 = res.image_base64;
+      lastAssetId = res.asset_id || null;
+      const img = $("conceptImg");
+      img.src = `data:image/png;base64,${res.image_base64}`;
+      img.classList.remove("hidden");
+      setStage(`Concept Ready (${res.filename}) — Click "Generate 3D Mesh (.GLB)" next`);
+      showNotice(`Concept generated (${res.filename}).`);
+      return res;
+    }
+
     $("btnGenImage").addEventListener("click", async () => {
       try {
-        setStage("Tier 1/2 Guardrails -> Queuing ComfyUI Concept Art...");
-        showNotice("Submitting workflow to ComfyUI...");
-        const res = await apiJson("/generate/image", {
-          method: "POST",
-          body: JSON.stringify(getPromptPayload()),
-        });
-        $("refinedOutput").textContent = JSON.stringify(res.refined, null, 2);
-        lastConceptBase64 = res.image_base64;
-        lastAssetId = res.asset_id || null;
-        const img = $("conceptImg");
-        img.src = `data:image/png;base64,${res.image_base64}`;
-        img.classList.remove("hidden");
-        setStage(`Concept Ready (${res.filename}) — Click "Generate 3D Mesh (.GLB)" next`);
-        showNotice(`Concept generated (${res.filename}).`);
+        await runConceptGeneration();
       } catch (err) {
         setStage("Image Generation Failed");
         showNotice(err.message, true);
@@ -648,6 +653,9 @@
 
     $("btnGen3D").addEventListener("click", async () => {
       try {
+        if (!lastConceptBase64 && $("promptInput").value.trim()) {
+          await runConceptGeneration();
+        }
         setStage("Sending to 3D Mesh Generator (Hunyuan3D-2 / SF3D)...");
         showNotice("Sending to 3D Mesh server (Hunyuan3D-2 / SF3D)...");
         const res = await fetch(`${apiBase()}/generate/3d`, {

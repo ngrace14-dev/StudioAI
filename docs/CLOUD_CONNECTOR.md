@@ -54,7 +54,7 @@ A rented cloud computer (called a **pod**) does the heavy 3D and art work so you
   ```
 * Open a second terminal on the rented computer and start the **3D Maker** (Hunyuan3D-2):
   ```bash
-  python api_server.py --host 0.0.0.0 --port 8080
+  python api_server.py --host 0.0.0.0 --port 8080 --enable_tex
   ```
 * Copy the two web links (URLs) that RunPod or Vast.ai gives you for port **8188** and port **8080**.
 

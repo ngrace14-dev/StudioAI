@@ -529,7 +529,7 @@ def make_handler(
         def _handle_generate_3d(self, body: dict[str, Any]) -> None:
             mesh_url = services.get("mesh3d", "http://127.0.0.1:8080").rstrip("/")
             prompt = str(body.get("prompt", "")).strip()
-            image_b64 = body.get("image_base64")
+            image_b64 = body.get("image_base64") or body.get("image")
 
             if not prompt and not image_b64:
                 self._send_json(
@@ -548,13 +548,16 @@ def make_handler(
                     )
                     return
 
-            forward_payload = json.dumps(
-                {
-                    "prompt": prompt,
-                    "image_base64": image_b64,
-                    "texture": bool(body.get("texture", True)),
-                }
-            ).encode("utf-8")
+            # Hunyuan3D-2 api_server.py expects 'image' (base64) or 'text', plus 'texture' & 'type'
+            mesh_request: dict[str, Any] = {
+                "texture": bool(body.get("texture", True)),
+                "type": "glb",
+            }
+            if image_b64:
+                mesh_request["image"] = image_b64
+            if prompt:
+                mesh_request["text"] = prompt
+            forward_payload = json.dumps(mesh_request).encode("utf-8")
 
             try:
                 req = urllib.request.Request(
