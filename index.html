@@ -191,6 +191,7 @@
   <nav class="tabs">
     <button class="active" data-tab="workbench">Prompt Sandbox &amp; 3D Studio</button>
     <button data-tab="architect">Guardrail Architect (From Zero)</button>
+    <button data-tab="history">Asset History</button>
   </nav>
 
   <main>
@@ -212,6 +213,16 @@
           Extra Negative Terms (optional)
           <input id="extraNegInput" type="text" placeholder="e.g. cape, hat" />
         </label>
+        <div class="row">
+          <label>
+            Style LoRA Override (optional .safetensors)
+            <input id="loraNameInput" type="text" placeholder="None (uses profile default)" />
+          </label>
+          <label style="max-width: 140px;">
+            LoRA Strength
+            <input id="loraStrengthInput" type="number" step="0.05" min="0" max="2" value="0.85" />
+          </label>
+        </div>
         <div class="row tight">
           <label style="flex-direction: row; align-items: center; gap: 8px; color: var(--text);">
             <input id="useOllamaToggle" type="checkbox" />
@@ -224,6 +235,7 @@
           <button class="primary" id="btnGenImage">Generate Concept (.PNG)</button>
           <button class="success" id="btnGen3D">Generate 3D Mesh (.GLB)</button>
         </div>
+        <div class="notice" id="pipelineStage">Stage: Idle — Ready for Studio Guardrails</div>
 
         <h2>Tier 1 &amp; Tier 2 Guardrail Output</h2>
         <pre class="codebox" id="refinedOutput">Click "Preview Guardrails" to inspect how your studio rules transform the prompt and ComfyUI parameters.</pre>
@@ -292,6 +304,8 @@
         </label>
         <div class="row">
           <label>Checkpoint <input id="archCkpt" type="text" /></label>
+          <label>LoRA <input id="archLora" type="text" placeholder="(optional)" /></label>
+          <label>LoRA Str <input id="archLoraStr" type="number" step="0.05" /></label>
           <label>Width <input id="archWidth" type="number" /></label>
           <label>Height <input id="archHeight" type="number" /></label>
           <label>Steps <input id="archSteps" type="number" /></label>
@@ -301,6 +315,17 @@
           <button class="primary" id="btnSaveGuardrails">Save Guardrails to Gateway</button>
           <button class="secondary" id="btnReloadGuardrails">Reload from Disk</button>
         </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: ASSET HISTORY -->
+    <section id="tab-history" class="card hidden">
+      <div class="row tight" style="justify-content: space-between;">
+        <h2>Local Generated Asset History (Saved in Gateway <code>assets/</code>)</h2>
+        <button class="secondary" id="btnRefreshHistory">Refresh History</button>
+      </div>
+      <div id="historyList" class="grid-2">
+        <div class="notice">Connect to your Gateway to browse saved concept images and .GLB meshes.</div>
       </div>
     </section>
   </main>
@@ -325,6 +350,7 @@
 
     let constitution = null;
     let lastConceptBase64 = null;
+    let lastAssetId = null;
     let lastGlbBlobUrl = null;
     let wireframeMode = false;
     let loadedModel = null;
@@ -416,12 +442,21 @@
         const tab = btn.dataset.tab;
         $("tab-workbench").classList.toggle("hidden", tab !== "workbench");
         $("tab-architect").classList.toggle("hidden", tab !== "architect");
+        $("tab-history").classList.toggle("hidden", tab !== "history");
+        if (tab === "history") refreshHistory();
       });
     });
+
+    function setStage(msg) {
+      $("pipelineStage").textContent = "Stage: " + msg;
+    }
 
     // --- Health & Guardrails Sync ---
     async function checkHealth() {
       localStorage.setItem("studioai_gateway_url", apiBase());
+      if (window.location.protocol === "https:" && apiBase().startsWith("http://")) {
+        showNotice("GitHub Pages runs over HTTPS: enter your https:// Cloudflare Tunnel or Tailscale URL above so your browser allows requests to your GPU.", true);
+      }
       try {
         const h = await apiJson("/health");
         setDot("dotGateway", h.status === "ok");
@@ -430,6 +465,7 @@
         setDot("dotMesh", !!h.services?.mesh3d?.reachable);
         $("policyBadge").textContent = `Policy: ${h.policy_mode || "studio_owned"}`;
         await loadGuardrails();
+        await refreshHistory();
         showNotice("Connected to StudioAI Gateway.");
       } catch (err) {
         setDot("dotGateway", false);
@@ -469,6 +505,8 @@
       $("archPosSuffix").value = prof.positive_suffix || "";
       $("archNegPrompt").value = prof.negative_prompt || "";
       $("archCkpt").value = prof.sampler_locks?.checkpoint || "";
+      $("archLora").value = prof.sampler_locks?.lora_name || "";
+      $("archLoraStr").value = prof.sampler_locks?.lora_strength ?? 0.85;
       $("archWidth").value = prof.sampler_locks?.width ?? 1024;
       $("archHeight").value = prof.sampler_locks?.height ?? 1024;
       $("archSteps").value = prof.sampler_locks?.steps ?? 24;
@@ -495,6 +533,8 @@
         prof.positive_suffix = $("archPosSuffix").value;
         prof.negative_prompt = $("archNegPrompt").value;
         prof.sampler_locks.checkpoint = $("archCkpt").value.trim();
+        prof.sampler_locks.lora_name = $("archLora").value.trim();
+        prof.sampler_locks.lora_strength = Number($("archLoraStr").value) || 0.85;
         prof.sampler_locks.width = Number($("archWidth").value) || 1024;
         prof.sampler_locks.height = Number($("archHeight").value) || 1024;
         prof.sampler_locks.steps = Number($("archSteps").value) || 24;
@@ -511,30 +551,37 @@
 
     function getPromptPayload() {
       const seedVal = $("seedInput").value.trim();
+      const loraVal = $("loraNameInput").value.trim();
       return {
         prompt: $("promptInput").value,
         profile: $("profileSelect").value,
         extra_negative: $("extraNegInput").value,
         use_ollama: $("useOllamaToggle").checked,
         seed: seedVal ? Number(seedVal) : null,
+        lora_name: loraVal || null,
+        lora_strength: loraVal ? Number($("loraStrengthInput").value || 0.85) : null,
       };
     }
 
     $("btnPreview").addEventListener("click", async () => {
       try {
+        setStage("Evaluating Tier 1 Input & Tier 2 Process Guardrails...");
         const res = await apiJson("/guardrails/preview", {
           method: "POST",
           body: JSON.stringify(getPromptPayload()),
         });
         $("refinedOutput").textContent = JSON.stringify(res.refined, null, 2);
+        setStage("Preview Ready (ComfyUI workflow patched)");
         showNotice("Guardrail preview ready.");
       } catch (err) {
+        setStage("Blocked / Error: " + err.message);
         showNotice(err.message, true);
       }
     });
 
     $("btnGenImage").addEventListener("click", async () => {
       try {
+        setStage("Tier 1/2 Guardrails -> Queuing ComfyUI Concept Art...");
         showNotice("Submitting workflow to ComfyUI...");
         const res = await apiJson("/generate/image", {
           method: "POST",
@@ -542,24 +589,30 @@
         });
         $("refinedOutput").textContent = JSON.stringify(res.refined, null, 2);
         lastConceptBase64 = res.image_base64;
+        lastAssetId = res.asset_id || null;
         const img = $("conceptImg");
         img.src = `data:image/png;base64,${res.image_base64}`;
         img.classList.remove("hidden");
+        setStage(`Concept Ready (${res.filename}) — Click "Generate 3D Mesh (.GLB)" next`);
         showNotice(`Concept generated (${res.filename}).`);
       } catch (err) {
+        setStage("Image Generation Failed");
         showNotice(err.message, true);
       }
     });
 
     $("btnGen3D").addEventListener("click", async () => {
       try {
+        setStage("Sending to 3D Mesh Generator (Hunyuan3D-2 / SF3D)...");
         showNotice("Sending to 3D Mesh server (Hunyuan3D-2 / SF3D)...");
         const res = await fetch(`${apiBase()}/generate/3d`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             prompt: $("promptInput").value,
+            profile: $("profileSelect").value,
             image_base64: lastConceptBase64,
+            asset_id: lastAssetId,
             texture: true,
           }),
         });
@@ -572,11 +625,54 @@
         lastGlbBlobUrl = URL.createObjectURL(new Blob([buf], { type: "model/gltf-binary" }));
         $("btnDownloadGlb").disabled = false;
         loadGlbArrayBuffer(buf);
+        setStage("Tier 3 Output Validated — .GLB Loaded in 3D Viewport");
         showNotice("3D .GLB loaded into viewport.");
       } catch (err) {
+        setStage("3D Generation Failed");
         showNotice(err.message, true);
       }
     });
+
+    async function refreshHistory() {
+      const list = $("historyList");
+      try {
+        const data = await apiJson("/history");
+        if (!data.items?.length) {
+          list.innerHTML = `<div class="notice">No saved assets yet. Generate concept art or 3D meshes to populate history.</div>`;
+          return;
+        }
+        list.innerHTML = "";
+        for (const item of data.items) {
+          const card = document.createElement("div");
+          card.className = "card";
+          card.innerHTML = `
+            <div class="row tight" style="justify-content:space-between;">
+              <strong>${item.profile_id || "studio"}</strong>
+              <span class="badge">${item.has_glb ? ".GLB + " : ""}${item.has_image ? ".PNG" : ""}</span>
+            </div>
+            <div style="font-size:0.85rem;color:var(--muted);">${(item.prompt || "").replace(/</g, "&lt;")}</div>
+            ${item.has_image ? `<img class="preview-img" src="${apiBase()}/history/${item.id}/image" style="max-height:180px;" />` : ""}
+            <div class="row tight">
+              ${item.has_glb ? `<button class="primary" data-load-glb="${item.id}">Load .GLB in Viewport</button>` : ""}
+            </div>
+          `;
+          const btn = card.querySelector("[data-load-glb]");
+          if (btn) {
+            btn.addEventListener("click", async () => {
+              const r = await fetch(`${apiBase()}/history/${item.id}/glb`);
+              const buf = await r.arrayBuffer();
+              loadGlbArrayBuffer(buf);
+              document.querySelector('nav.tabs button[data-tab="workbench"]').click();
+              showNotice(`Loaded ${item.id} into 3D viewport.`);
+            });
+          }
+          list.appendChild(card);
+        }
+      } catch {
+        // Leave notice when gateway is offline
+      }
+    }
+    $("btnRefreshHistory").addEventListener("click", refreshHistory);
 
     $("btnToggleWireframe").addEventListener("click", () => {
       wireframeMode = !wireframeMode;
