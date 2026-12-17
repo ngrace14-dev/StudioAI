@@ -1,64 +1,68 @@
-# StudioAI Cloud-Connector Guide (Home Laptop + Cloud GPU)
+# Easy Home Laptop + Cloud Computer Guide
 
-Use this guide when running the **Control Center** on an everyday laptop (e.g., Dell with integrated graphics) while offloading heavy **ComfyUI** and **Hunyuan3D-2** GPU rendering to a pay-per-hour cloud pod (**RunPod** or **Vast.ai**).
-
----
-
-## 1. Setup on Your Home Laptop (1-Time Prep)
-
-1. **Install Ollama** from [ollama.com](https://ollama.com).
-2. **Pull the lightweight 3B brain** (runs fast on CPU or entry-level laptops):
-   ```powershell
-   ollama pull qwen2.5:3b
-   ```
-3. **Create the custom uncensored Studio Architect model** from this repo:
-   ```powershell
-   cd StudioAI
-   ollama create studio-architect -f guardrails/Modelfile.studio
-   ```
-   *(In the **Guardrail Architect** tab, you can set **Ollama Model** to either `qwen2.5:3b` or `studio-architect`.)*
+Your home Dell laptop is the **remote control**.
+A rented cloud computer (called a **pod**) does the heavy 3D and art work so your laptop stays fast and cool.
 
 ---
 
-## 2. Rent a Cheap Cloud GPU Only While Generating
+## Part 1: Set Up Your Home Laptop (Only Do This One Time)
 
-1. Open **RunPod** or **Vast.ai** and rent an **RTX 3090 (24 GB VRAM)** or **RTX 4090 (24 GB VRAM)** (~$0.15–$0.35/hr).
-2. Choose a PyTorch / ComfyUI template and expose HTTP ports **`8188`** (ComfyUI) and **`8080`** (Hunyuan3D-2 / SF3D).
-3. On the cloud pod terminal, start the two heavy backends:
-   ```bash
-   # Terminal 1: ComfyUI (drop your Flux/SDXL .safetensors in models/checkpoints/)
-   python main.py --listen 0.0.0.0 --port 8188 --enable-cors-header
-
-   # Terminal 2: Hunyuan3D-2
-   python api_server.py --host 0.0.0.0 --port 8080
-   ```
-4. Copy the pod's two HTTPS proxy URLs:
-   - RunPod format: `https://<pod-id>-8188.proxy.runpod.net` and `https://<pod-id>-8080.proxy.runpod.net`
-   - Vast.ai / SSH tunnel format: `https://...` or `http://127.0.0.1:8188` if using `ssh -L` port forwarding.
-
----
-
-## 3. Connect Your Laptop to the Cloud GPU (1 Command)
-
-Run the StudioAI One-Click Launcher on your Dell laptop, passing your cloud pod URLs:
-
-```powershell
-python scripts/launcher.py `
-  --comfyui-url https://<pod-id>-8188.proxy.runpod.net `
-  --mesh3d-url https://<pod-id>-8080.proxy.runpod.net
-```
-
-This automatically:
-1. Sets `OLLAMA_ORIGINS=*` and starts `ollama serve` if it isn't running yet.
-2. Saves your cloud pod URLs locally in `config/local.json` (gitignored—never pushed to GitHub).
-3. Starts the StudioAI Guardrail Gateway (`http://127.0.0.1:8787`) and local UI (`http://127.0.0.1:8000`).
-4. Opens the StudioAI Workbench in your browser.
-
-> You can also update the **ComfyUI** and **3D Mesh** URLs anytime inside the **Backend Endpoints** card in `frontend/index.html` without restarting!
+* Turn on your Dell laptop and connect to Wi-Fi.
+* Download and install **Ollama** from `ollama.com`.
+* Open the **Terminal** (or **PowerShell**) app on your laptop.
+* Type this command and press **Enter** to download the small, fast brain:
+  ```powershell
+  ollama pull qwen2.5:3b
+  ```
+* Wait for the download bar to reach 100%.
+* Type these two commands to go into your project folder and build your custom **Studio Architect** helper:
+  ```powershell
+  cd StudioAI
+  ollama create studio-architect -f guardrails/Modelfile.studio
+  ```
+* You are done with Part 1! You do not have to repeat this part again.
 
 ---
 
-## 4. Stop Paying When You're Done
+## Part 2: Rent a Fast Computer Online (Only When You Want to Make Art or 3D)
 
-1. Press `Ctrl + C` in your laptop's `launcher.py` terminal.
-2. **Stop / Terminate** your RunPod or Vast.ai pod immediately when you finish your session so idle GPU time costs `$0`.
+* Go to **RunPod** or **Vast.ai** in your web browser.
+* Pick a cheap **RTX 3090** or **RTX 4090** computer (about 15 to 35 cents per hour).
+* Pick a template that has **ComfyUI** and open ports **8188** and **8080**.
+* Start the rented computer and open its terminal window.
+* Start the **Picture Maker** (ComfyUI) with this command:
+  ```bash
+  python main.py --listen 0.0.0.0 --port 8188 --enable-cors-header
+  ```
+* Open a second terminal on the rented computer and start the **3D Maker** (Hunyuan3D-2):
+  ```bash
+  python api_server.py --host 0.0.0.0 --port 8080
+  ```
+* Copy the two web links (URLs) that RunPod or Vast.ai gives you for port **8188** and port **8080**.
+
+---
+
+## Part 3: Turn On StudioAI on Your Laptop
+
+* On your Dell laptop, open **PowerShell** inside the `StudioAI` folder.
+* Paste this command, using your two copied links, and press **Enter**:
+  ```powershell
+  python scripts/launcher.py --comfyui-url YOUR_8188_LINK --mesh3d-url YOUR_8080_LINK
+  ```
+* Wait a few seconds. Your web browser will open automatically!
+* You will see 4 colored dots at the top of the page (**Gateway**, **Ollama**, **ComfyUI**, **3D Mesh**). Green dots mean that part is awake and ready.
+* Click the **Guardrail Architect (From Zero)** tab to set your own rules (what words to allow or block, and how your characters should look).
+* Click **Save Guardrails to Gateway**.
+* Go back to **Prompt Sandbox & 3D Studio**, type what you want (like a character in a deep-V dress), and click:
+  1. **Preview Guardrails** (check your rules first)
+  2. **Generate Concept (.PNG)** (make the picture)
+  3. **Generate 3D Mesh (.GLB)** (turn the picture into a 3D model you can spin around and download)
+
+---
+
+## Part 4: Turn Everything Off So You Stop Paying
+
+* Click inside your laptop's PowerShell window and press **Ctrl + C** to turn off StudioAI.
+* Go back to **RunPod** or **Vast.ai** in your browser.
+* Click **Stop** or **Terminate** on your rented computer right away so it stops charging you money.
+

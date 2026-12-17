@@ -10,96 +10,49 @@ Third-party hosted tools impose strict vendor filters that block creative charac
 2. **Tier 2 — Process Guardrails:** Locks ComfyUI style prefixes/suffixes, negative prompts, checkpoints, resolution, steps, and CFG per profile (`character_unfiltered`, `concept_turnaround`, `prop_asset`).
 3. **Tier 3 — Output Guardrails:** Validates `.png` and `.glb` binary headers and file size limits before returning assets to the frontend.
 
-## How to Activate & Turn On StudioAI
+## Easy Step-by-Step Guide (How to Turn StudioAI On)
 
-StudioAI works in two layers: **your AI engines + Gateway** (which run on your GPU machine or cloud pod) and **the Studio UI** (which runs locally or on GitHub Pages at `https://ngrace14-dev.github.io/StudioAI/`).
+Want the super simple version? Read [`docs/CLOUD_CONNECTOR.md`](docs/CLOUD_CONNECTOR.md). Here are the steps:
 
-### Step 1: Turn On Your Local AI Engines (Optional per Feature)
+### 1. First-Time Setup on Your Laptop
+* Download and install **Ollama** from `ollama.com`.
+* Open **PowerShell** (or Terminal) and run:
+  ```powershell
+  ollama pull qwen2.5:3b
+  cd StudioAI
+  ollama create studio-architect -f guardrails/Modelfile.studio
+  ```
 
-You only need to start the engines you plan to use (the Gateway itself runs without them for guardrail editing & previewing):
+### 2. Turn On Your Art & 3D Makers
+* **If you have a strong gaming PC:** start **ComfyUI** (`python main.py --listen --enable-cors-header`) and **Hunyuan3D-2** (`python api_server.py --host 127.0.0.1 --port 8080`).
+* **If you have an everyday laptop (like a $700 Dell):** rent a cheap **RunPod** or **Vast.ai** computer, start ComfyUI + Hunyuan3D-2 there, and copy the two links it gives you.
 
-1. **Ollama (Chat & Prompt Enhancement — port `11434`):**
-   ```powershell
-   # Windows PowerShell (allows browser/gateway CORS)
-   setx OLLAMA_ORIGINS "*"
-   ollama serve
-   # In another terminal, pull/test your model:
-   ollama run qwen2.5:14b
-   ```
-2. **ComfyUI (Concept Art `.png` — port `8188`):**
-   ```bash
-   cd ComfyUI
-   python main.py --listen --enable-cors-header
-   ```
-   Make sure your checkpoint (e.g. `flux1-dev.safetensors` or your SDXL checkpoint) is inside `ComfyUI/models/checkpoints/` and any LoRAs are in `ComfyUI/models/loras/`.
-3. **Hunyuan3D-2 / SF3D (3D `.glb` Mesh Generation — port `8080`):**
-   ```bash
-   cd Hunyuan3D-2
-   python api_server.py --host 127.0.0.1 --port 8080
-   ```
+### 3. Turn On StudioAI (One Command)
+* In your `StudioAI` folder, run:
+  ```powershell
+  # All on one computer:
+  python scripts/launcher.py
 
-### Step 2: Turn On the StudioAI Guardrail Gateway (`http://127.0.0.1:8787`)
+  # Or using a rented cloud computer:
+  python scripts/launcher.py --comfyui-url YOUR_8188_LINK --mesh3d-url YOUR_8080_LINK
+  ```
+* Your browser opens at `http://127.0.0.1:8000` with green status dots at the top.
+* **(Optional)** To use the online page at `https://ngrace14-dev.github.io/StudioAI/`, run `cloudflared tunnel --url http://127.0.0.1:8787`, copy the `https://` link it gives you, paste it in the top-right box on the web page, and click **Connect**.
 
-**Option 1 — One-Click Hybrid Launcher (Recommended):**
-```bash
-# Starts Ollama (with OLLAMA_ORIGINS=*), Gateway (:8787), and UI (:8000):
-python scripts/launcher.py
+### 4. Make Characters & Set Your Own Rules
+* Open the **Guardrail Architect (From Zero)** tab to pick what rules, outfits, and styles you allow.
+* Click **Save Guardrails to Gateway**.
+* Go to **Prompt Sandbox & 3D Studio**, type your idea, and click **Preview Guardrails** -> **Generate Concept (.PNG)** -> **Generate 3D Mesh (.GLB)**.
 
-# Or pass RunPod / Vast.ai cloud GPU URLs for ComfyUI & Hunyuan3D-2:
-python scripts/launcher.py --comfyui-url https://<pod>-8188.proxy.runpod.net --mesh3d-url https://<pod>-8080.proxy.runpod.net
-```
-*(See [`docs/CLOUD_CONNECTOR.md`](docs/CLOUD_CONNECTOR.md) for the full everyday laptop + RunPod/Vast.ai setup using lightweight `qwen2.5:3b` and `guardrails/Modelfile.studio`.)*
+### 5. How to Turn StudioAI Off
+* Press **Ctrl + C** in your terminal window.
+* If you rented a cloud computer on RunPod or Vast.ai, click **Stop** or **Terminate** right away so you do not get charged while you are not using it.
 
-**Option 2 — Gateway Only:**
-```bash
-python scripts/gateway.py
-```
-
-- You should see: `StudioAI Gateway listening on http://127.0.0.1:8787`
-- Optional quick check: run `python -m unittest discover -s tests -v` to verify all Tier 1/2/3 guardrails and HTTP endpoints pass.
-
-### Step 3: Open & Connect the Studio UI
-
-Choose **Option A (Local Browser)** or **Option B (Live GitHub Pages)**:
-
-#### Option A — Local Only (Fastest for Solo Work)
-1. Start a local static server for `frontend/`:
-   ```bash
-   python -m http.server 8000 -d frontend
-   ```
-2. Open `http://127.0.0.1:8000` in your browser.
-3. Keep the Gateway URL box at `http://127.0.0.1:8787` and click **Connect**.
-4. The status dots at the top (**Gateway**, **Ollama**, **ComfyUI**, **3D Mesh**) will turn green for each running service.
-
-#### Option B — Live GitHub Pages (`https://ngrace14-dev.github.io/StudioAI/`)
-Because GitHub Pages serves over `https://`, browsers block plain `http://127.0.0.1:8787` requests (Mixed Content). Expose your local Gateway over HTTPS first:
-
-1. Start a quick HTTPS tunnel (e.g. Cloudflare Tunnel):
-   ```bash
-   cloudflared tunnel --url http://127.0.0.1:8787
-   ```
-   *(Or use your Tailscale HTTPS hostname / RunPod HTTPS proxy URL.)*
-2. Open **https://ngrace14-dev.github.io/StudioAI/**.
-3. Paste the `https://....trycloudflare.com` URL into the Gateway input box at the top right and click **Connect**.
-
-### Step 4: Activate & Customize Your Guardrails
-
-1. Open the **Guardrail Architect (From Zero)** tab in the UI (or edit `guardrails/studio_constitution.json`).
-2. Add or clear `blocked_terms`, edit the Ollama system prompt, and set each profile's `positive_prefix`, `positive_suffix`, `negative_prompt`, `Checkpoint`, `LoRA`, and sampler locks.
-3. Click **Save Guardrails to Gateway**.
-4. Switch back to **Prompt Sandbox & 3D Studio**, enter a prompt, and click **Preview Guardrails** → **Generate Concept (.PNG)** → **Generate 3D Mesh (.GLB)**.
-
-### How to Turn Off StudioAI
-
-- Press `Ctrl + C` in the `gateway.py` terminal (and in your `http.server`, `cloudflared`, ComfyUI, and Hunyuan3D-2 terminals) to shut everything down cleanly.
-
-### Republishing Frontend Edits to GitHub Pages
-
-After editing and committing `frontend/index.html` on `main`, publish it to the live GitHub Pages site (`gh-pages` branch) with:
-
-```bash
-git subtree push --prefix frontend origin gh-pages
-```
+### Updating the Live GitHub Web Page
+* After editing `frontend/index.html` and pushing to `main`, update the web page with:
+  ```bash
+  git subtree push --prefix frontend origin gh-pages
+  ```
 
 ## Local Model Endpoints (`config/endpoints.json`)
 
