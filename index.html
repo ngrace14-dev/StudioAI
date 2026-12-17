@@ -282,6 +282,23 @@
             <input id="archMaxGlb" type="number" />
           </label>
         </div>
+
+        <h2 style="margin-top: 8px;">Backend Endpoints (Local or Cloud GPU Pod)</h2>
+        <label>
+          Ollama URL (Laptop / Local)
+          <input id="epOllama" type="text" placeholder="http://127.0.0.1:11434" />
+        </label>
+        <label>
+          ComfyUI URL (Local or RunPod/Vast.ai HTTPS)
+          <input id="epComfyui" type="text" placeholder="https://...-8188.proxy.runpod.net" />
+        </label>
+        <label>
+          3D Mesh URL (Local or RunPod/Vast.ai HTTPS)
+          <input id="epMesh3d" type="text" placeholder="https://...-8080.proxy.runpod.net" />
+        </label>
+        <div class="row tight">
+          <button class="secondary" id="btnSaveEndpoints">Save Backend URLs (config/local.json)</button>
+        </div>
       </div>
 
       <div class="card">
@@ -465,6 +482,7 @@
         setDot("dotMesh", !!h.services?.mesh3d?.reachable);
         $("policyBadge").textContent = `Policy: ${h.policy_mode || "studio_owned"}`;
         await loadGuardrails();
+        await loadEndpoints();
         await refreshHistory();
         showNotice("Connected to StudioAI Gateway.");
       } catch (err) {
@@ -517,6 +535,33 @@
       constitution = await apiJson("/guardrails");
       populateProfileSelects();
     }
+
+    async function loadEndpoints() {
+      const data = await apiJson("/endpoints");
+      const s = data.services || {};
+      $("epOllama").value = s.ollama || "http://127.0.0.1:11434";
+      $("epComfyui").value = s.comfyui || "http://127.0.0.1:8188";
+      $("epMesh3d").value = s.mesh3d || "http://127.0.0.1:8080";
+    }
+
+    $("btnSaveEndpoints").addEventListener("click", async () => {
+      try {
+        await apiJson("/endpoints", {
+          method: "PUT",
+          body: JSON.stringify({
+            services: {
+              ollama: $("epOllama").value.trim(),
+              comfyui: $("epComfyui").value.trim(),
+              mesh3d: $("epMesh3d").value.trim(),
+            },
+          }),
+        });
+        await checkHealth();
+        showNotice("Saved backend URLs to config/local.json and re-probed services.");
+      } catch (err) {
+        showNotice("Failed saving backend URLs: " + err.message, true);
+      }
+    });
 
     $("archProfileSelect").addEventListener("change", renderArchitectFields);
     $("btnReloadGuardrails").addEventListener("click", () => loadGuardrails().then(() => showNotice("Reloaded guardrails from disk.")));
