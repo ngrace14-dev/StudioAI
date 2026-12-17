@@ -5,12 +5,30 @@ A rented cloud computer (called a **pod**) does the heavy 3D and art work so you
 
 ---
 
-## Part 1: Set Up Your Home Laptop (Only Do This One Time)
+## Part 1: Install & Set Up Ollama on Your Home Laptop (Only Do This One Time)
 
 * Turn on your Dell laptop and connect to Wi-Fi.
-* Download and install **Ollama** from `ollama.com`.
-* Open the **Terminal** (or **PowerShell**) app on your laptop.
-* Type this command and press **Enter** to download the small, fast brain:
+* Check if Ollama is already installed:
+  * Click the **Start** menu, type **PowerShell**, and open it.
+  * Type `ollama --version` and press **Enter**.
+  * If you see a version number, Ollama is already installed—skip to pulling the brain below!
+* **If Ollama was deleted or is not installed:**
+  * **Easy Website Way:**
+    * Open your web browser and go to `https://ollama.com/download`.
+    * Click **Download for Windows**.
+    * Open the downloaded `OllamaSetup.exe` file and click **Install**.
+    * Wait for the little llama icon to show up in the bottom-right corner of your Windows taskbar (near the clock).
+  * **OR Fast PowerShell Way:**
+    * Type this in PowerShell and press **Enter**:
+      ```powershell
+      winget install Ollama.Ollama
+      ```
+    * Close PowerShell and open a brand-new PowerShell window so Windows knows the `ollama` command.
+* Allow your web page to talk to Ollama (only needed once):
+  ```powershell
+  setx OLLAMA_ORIGINS "*"
+  ```
+* Download the small, fast helper brain (`qwen2.5:3b`):
   ```powershell
   ollama pull qwen2.5:3b
   ```

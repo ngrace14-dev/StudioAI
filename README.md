@@ -14,10 +14,14 @@ Third-party hosted tools impose strict vendor filters that block creative charac
 
 Want the super simple version? Read [`docs/CLOUD_CONNECTOR.md`](docs/CLOUD_CONNECTOR.md). Here are the steps:
 
-### 1. First-Time Setup on Your Laptop
-* Download and install **Ollama** from `ollama.com`.
-* Open **PowerShell** (or Terminal) and run:
+### 1. First-Time Setup on Your Laptop (Install Ollama)
+* Check if Ollama is still installed by opening **PowerShell** and running `ollama --version`.
+* If it is missing, install it:
+  * **Website way:** Go to `https://ollama.com/download`, click **Download for Windows**, open `OllamaSetup.exe`, and click **Install**.
+  * **PowerShell way:** Run `winget install Ollama.Ollama`, then close and reopen PowerShell.
+* In PowerShell, turn on local access and download the small `qwen2.5:3b` brain + custom helper:
   ```powershell
+  setx OLLAMA_ORIGINS "*"
   ollama pull qwen2.5:3b
   cd StudioAI
   ollama create studio-architect -f guardrails/Modelfile.studio
